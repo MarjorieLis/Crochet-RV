@@ -1,0 +1,172 @@
+[gd_scene format=3 uid="uid://clcmfng6ix3nb"]
+
+[ext_resource type="Script" uid="uid://c3bv715bxiy8i" path="res://prueba_xr.gd" id="1_f6aoo"]
+[ext_resource type="PackedScene" uid="uid://dshla5bgns8ua" path="res://assets/manos/LeftHandHumanoid.gltf" id="2_sx4xa"]
+[ext_resource type="PackedScene" uid="uid://dlgmm2lsalo0p" path="res://assets/manos/RightHandHumanoid.gltf" id="3_7tcfj"]
+[ext_resource type="Script" path="res://hilo_xr.gd" id="4_hilo_xr"]
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_6ivru"]
+radius = 0.06
+
+[sub_resource type="BoxMesh" id="BoxMesh_8w0r3"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_7tcfj"]
+albedo_color = Color(0.7254902, 0.5372549, 0.40784314, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_yh8r6"]
+size = Vector3(1.6, 0.1, 0.9)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_yh8r6"]
+albedo_color = Color(0.7254902, 0.5372549, 0.40784314, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_7xd26"]
+size = Vector3(0.1, 0.7, 0.1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ir4qu"]
+albedo_color = Color(0.7254902, 0.5372549, 0.40784314, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_y6c2r"]
+albedo_color = Color(0.7254902, 0.5372549, 0.40784314, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ryaev"]
+albedo_color = Color(0.7254902, 0.5372549, 0.40784314, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_7xd26"]
+albedo_color = Color(0.72156864, 0.6431373, 0.8627451, 1)
+
+[sub_resource type="SphereMesh" id="SphereMesh_ir4qu"]
+radius = 0.12
+height = 0.24
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_y6c2r"]
+radius = 0.12
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_7tcfj"]
+radius = 0.2
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_8ixih"]
+albedo_color = Color(0.654902, 0.69411767, 0.73333335, 1)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_dlwvw"]
+top_radius = 0.025
+bottom_radius = 0.025
+height = 0.45
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_datxm"]
+radius = 0.06
+height = 0.4
+
+[node name="PruebaXR" type="Node3D" unique_id=1288366508]
+script = ExtResource("1_f6aoo")
+
+[node name="XROrigin3D" type="XROrigin3D" parent="." unique_id=412739515]
+
+[node name="XRCamera3D" type="XRCamera3D" parent="XROrigin3D" unique_id=1635763344]
+transform = Transform3D(0.9922388, -0.12434681, 0, 0.12434681, 0.9922388, 0, 0, 0, 1, 0, 0, 0)
+
+[node name="ManoIzquierda" type="XRController3D" parent="XROrigin3D" unique_id=1469601796]
+tracker = &"left_hand"
+
+[node name="ManoDerecha" type="XRController3D" parent="XROrigin3D" unique_id=35220244]
+tracker = &"right_hand"
+
+[node name="SeguimientoIzquierdo" type="XRNode3D" parent="XROrigin3D" unique_id=1326273544]
+tracker = &"/user/hand_tracker/left"
+show_when_tracked = true
+
+[node name="LeftHandHumanoid2" parent="XROrigin3D/SeguimientoIzquierdo" unique_id=919813003 instance=ExtResource("2_sx4xa")]
+
+[node name="XRHandModifier3D" type="XRHandModifier3D" parent="XROrigin3D/SeguimientoIzquierdo/LeftHandHumanoid2/LeftHandHumanoid/Skeleton3D" parent_id_path=PackedInt32Array(919813003, 1192804934) index="1" unique_id=454602298]
+
+[node name="DetectorManoIzquierda" type="Area3D" parent="XROrigin3D/SeguimientoIzquierdo" unique_id=1712648757]
+collision_layer = 2
+collision_mask = 4
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="XROrigin3D/SeguimientoIzquierdo/DetectorManoIzquierda" unique_id=506066096]
+shape = SubResource("SphereShape3D_6ivru")
+
+[node name="SeguimientoDerecho" type="XRNode3D" parent="XROrigin3D" unique_id=1726022125]
+tracker = &"/user/hand_tracker/right"
+show_when_tracked = true
+
+[node name="RightHandHumanoid2" parent="XROrigin3D/SeguimientoDerecho" unique_id=175923083 instance=ExtResource("3_7tcfj")]
+
+[node name="XRHandModifier3D" type="XRHandModifier3D" parent="XROrigin3D/SeguimientoDerecho/RightHandHumanoid2/RightHandHumanoid/Skeleton3D" parent_id_path=PackedInt32Array(175923083, 1222429851) index="1" unique_id=1772488458]
+hand_tracker = &"/user/hand_tracker/right"
+
+[node name="CuboPrueba" type="MeshInstance3D" parent="." unique_id=1636566317]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, -2)
+visible = false
+mesh = SubResource("BoxMesh_8w0r3")
+
+[node name="LuzPrueba" type="DirectionalLight3D" parent="." unique_id=1467696822]
+transform = Transform3D(0.85930395, -0.4387359, 0.26288295, 0.1076875, 0.6576556, 0.7455821, -0.49999997, -0.6123724, 0.6123724, 0, 0, 0)
+
+[node name="EstacionCrochet" type="Node3D" parent="." unique_id=1522105327]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.8)
+
+[node name="Mesa" type="MeshInstance3D" parent="EstacionCrochet" unique_id=2078053389]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, -1.8)
+material_override = SubResource("StandardMaterial3D_7tcfj")
+mesh = SubResource("BoxMesh_yh8r6")
+
+[node name="Pata1" type="MeshInstance3D" parent="EstacionCrochet" unique_id=219131469]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.65, 0.4, -1.45)
+material_override = SubResource("StandardMaterial3D_yh8r6")
+mesh = SubResource("BoxMesh_7xd26")
+
+[node name="Pata2" type="MeshInstance3D" parent="EstacionCrochet" unique_id=1248534617]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.65, 0.4, -1.45)
+material_override = SubResource("StandardMaterial3D_ir4qu")
+mesh = SubResource("BoxMesh_7xd26")
+
+[node name="Pata3" type="MeshInstance3D" parent="EstacionCrochet" unique_id=354471418]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.65, 0.4, -2.15)
+material_override = SubResource("StandardMaterial3D_y6c2r")
+mesh = SubResource("BoxMesh_7xd26")
+
+[node name="Pata4" type="MeshInstance3D" parent="EstacionCrochet" unique_id=143786324]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.65, 0.4, -2.15)
+material_override = SubResource("StandardMaterial3D_ryaev")
+mesh = SubResource("BoxMesh_7xd26")
+
+[node name="OvilloLila" type="MeshInstance3D" parent="EstacionCrochet" unique_id=119291656]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.3, 0.92, -1.8)
+material_override = SubResource("StandardMaterial3D_7xd26")
+mesh = SubResource("SphereMesh_ir4qu")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="EstacionCrochet/OvilloLila" unique_id=1125473517]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="EstacionCrochet/OvilloLila/StaticBody3D" unique_id=938708132]
+shape = SubResource("SphereShape3D_y6c2r")
+
+[node name="ZonaDeteccionOvillo" type="Area3D" parent="EstacionCrochet/OvilloLila" unique_id=650481973]
+collision_layer = 4
+collision_mask = 2
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="EstacionCrochet/OvilloLila/ZonaDeteccionOvillo" unique_id=637409042]
+shape = SubResource("SphereShape3D_7tcfj")
+
+[node name="Ganchillo" type="MeshInstance3D" parent="EstacionCrochet" unique_id=442574239]
+transform = Transform3D(0, 0, 1, -1, 0, 0, 0, -1, 0, 0.25, 0.83, -1.8)
+material_override = SubResource("StandardMaterial3D_8ixih")
+mesh = SubResource("CylinderMesh_dlwvw")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="EstacionCrochet/Ganchillo" unique_id=315879904]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="EstacionCrochet/Ganchillo/StaticBody3D" unique_id=1660428205]
+transform = Transform3D(0.9659258, 0.25881904, 0, 1.131334e-08, -4.222196e-08, -1, -0.25881904, 0.9659258, -4.371139e-08, 0, 0, 0)
+shape = SubResource("CapsuleShape3D_datxm")
+
+[node name="HiloXR" type="Node3D" parent="EstacionCrochet" unique_id=1894025511]
+script = ExtResource("4_hilo_xr")
+
+[node name="MensajeDeteccion" type="Label3D" parent="EstacionCrochet" unique_id=2050966895]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, -1.8)
+text = "Acerca tu mano al ovillo"
+
+[connection signal="area_entered" from="EstacionCrochet/OvilloLila/ZonaDeteccionOvillo" to="." method="_on_zona_deteccion_ovillo_area_entered"]
+[connection signal="area_exited" from="EstacionCrochet/OvilloLila/ZonaDeteccionOvillo" to="." method="_on_zona_deteccion_ovillo_area_exited"]
+
+[editable path="XROrigin3D/SeguimientoIzquierdo/LeftHandHumanoid2"]
+[editable path="XROrigin3D/SeguimientoDerecho/RightHandHumanoid2"]

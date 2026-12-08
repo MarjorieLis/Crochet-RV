@@ -1,0 +1,164 @@
+[gd_scene format=3 uid="uid://kxtllaai2k32"]
+
+[ext_resource type="Script" uid="uid://c5557deqd8dhn" path="res://main.gd" id="1_ig7tw"]
+[ext_resource type="Script" uid="uid://3cxvf7ix7kbp" path="res://hilo_flexible.gd" id="2_0xm2m"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_lquwl"]
+albedo_color = Color(0.9098039, 0.87058824, 0.8156863, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_8w0r3"]
+size = Vector3(6, 0.1, 6)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_7dm0k"]
+albedo_color = Color(0.7254902, 0.5372549, 0.40784314, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_h4t55"]
+size = Vector3(1.6, 0.1, 0.9)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ig7tw"]
+albedo_color = Color(0.7254902, 0.5372549, 0.40784314, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_w7mgy"]
+size = Vector3(0.1, 0.7, 0.1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_0xm2m"]
+albedo_color = Color(0.7254902, 0.5372549, 0.40784314, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_h2yge"]
+albedo_color = Color(0.7254902, 0.5372549, 0.40784314, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_1bvp3"]
+albedo_color = Color(0.7254902, 0.5372549, 0.40784314, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_7mycd"]
+albedo_color = Color(0.72156864, 0.6431373, 0.8627451, 1)
+
+[sub_resource type="SphereMesh" id="SphereMesh_7dm0k"]
+radius = 0.12
+height = 0.24
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_8w0r3"]
+radius = 0.25
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_h4t55"]
+albedo_color = Color(0.654902, 0.69411767, 0.73333335, 1)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_8w0r3"]
+top_radius = 0.025
+bottom_radius = 0.025
+height = 0.45
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_8w0r3"]
+radius = 0.06
+height = 0.4
+
+[node name="Main" type="Node3D" unique_id=837158684]
+transform = Transform3D(-0.2472857, 0.049878433, -0.9676579, -0.19772168, -0.98025817, 0, -0.9485547, 0.19132698, 0.2522659, 0, 0, 0)
+script = ExtResource("1_ig7tw")
+
+[node name="Piso" type="MeshInstance3D" parent="." unique_id=27821129]
+transform = Transform3D(1.0000001, 1.4901161e-08, 1.4901159e-08, -1.4901161e-08, 1.0000001, -3.7252899e-09, -1.4901161e-08, 3.72529e-09, 1, -0.0037163117, -0.0024447695, -0.01211965)
+material_override = SubResource("StandardMaterial3D_lquwl")
+mesh = SubResource("BoxMesh_8w0r3")
+
+[node name="Mesa" type="MeshInstance3D" parent="." unique_id=1353945664]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, -1.8)
+material_override = SubResource("StandardMaterial3D_7dm0k")
+mesh = SubResource("BoxMesh_h4t55")
+
+[node name="Camera3D" type="Camera3D" parent="." unique_id=1322635921]
+transform = Transform3D(1, 0, 0, 0, 0.9396926, 0.34202012, 0, -0.34202012, 0.9396926, 0, 1.6, 0.6)
+current = true
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=1973643856]
+transform = Transform3D(1, 0, 0, 0, 0.64278764, 0.76604444, 0, -0.76604444, 0.64278764, 0, 0, 0)
+
+[node name="Pata1" type="MeshInstance3D" parent="." unique_id=1912981810]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.65, 0.4, -1.45)
+material_override = SubResource("StandardMaterial3D_ig7tw")
+mesh = SubResource("BoxMesh_w7mgy")
+
+[node name="Pata2" type="MeshInstance3D" parent="." unique_id=732707090]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.65, 0.4, -1.45)
+material_override = SubResource("StandardMaterial3D_0xm2m")
+mesh = SubResource("BoxMesh_w7mgy")
+
+[node name="Pata3" type="MeshInstance3D" parent="." unique_id=389289089]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.65, 0.4, -2.15)
+material_override = SubResource("StandardMaterial3D_h2yge")
+mesh = SubResource("BoxMesh_w7mgy")
+
+[node name="Pata4" type="MeshInstance3D" parent="." unique_id=389579005]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.65, 0.4, -2.15)
+material_override = SubResource("StandardMaterial3D_1bvp3")
+mesh = SubResource("BoxMesh_w7mgy")
+
+[node name="OvilloLila" type="MeshInstance3D" parent="." unique_id=923986167]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.3, 0.92, -1.8)
+material_override = SubResource("StandardMaterial3D_7mycd")
+mesh = SubResource("SphereMesh_7dm0k")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="OvilloLila" unique_id=1402630674]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="OvilloLila/StaticBody3D" unique_id=244168839]
+shape = SubResource("SphereShape3D_8w0r3")
+
+[node name="Ganchillo" type="MeshInstance3D" parent="." unique_id=168458254]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0.25, 0.83, -1.8)
+material_override = SubResource("StandardMaterial3D_h4t55")
+mesh = SubResource("CylinderMesh_8w0r3")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="Ganchillo" unique_id=573023284]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Ganchillo/StaticBody3D" unique_id=463653141]
+transform = Transform3D(0.9659258, 0.25881904, 0, 1.131334e-08, -4.222196e-08, -1, -0.25881904, 0.9659258, -4.371139e-08, 0, 0, 0)
+shape = SubResource("CapsuleShape3D_8w0r3")
+
+[node name="CanvasLayer" type="CanvasLayer" parent="." unique_id=691603158]
+
+[node name="Label" type="Label" parent="CanvasLayer" unique_id=454715027]
+offset_left = 20.0
+offset_top = 20.0
+offset_right = 1020.0
+offset_bottom = 120.0
+theme_override_font_sizes/font_size = 24
+text = "Lección 1: Nudo deslizado"
+autowrap_mode = 3
+
+[node name="BotonContinuar" type="Button" parent="CanvasLayer" unique_id=108902526]
+visible = false
+offset_left = 30.0
+offset_top = 110.0
+offset_right = 250.0
+offset_bottom = 141.0
+text = "Comenzar lección"
+
+[node name="BotonVolver" type="Button" parent="CanvasLayer" unique_id=1940994412]
+offset_left = 930.0
+offset_top = 20.0
+offset_right = 1120.0
+offset_bottom = 65.0
+text = "Volver al menú"
+
+[node name="BotonReiniciar" type="Button" parent="CanvasLayer" unique_id=1723699796]
+offset_left = 930.0
+offset_top = 75.0
+offset_right = 1120.0
+offset_bottom = 120.0
+text = "Reiniciar lección"
+
+[node name="BarraProgreso" type="ProgressBar" parent="CanvasLayer" unique_id=1829061031]
+offset_left = 20.0
+offset_top = 145.0
+offset_right = 470.0
+offset_bottom = 175.0
+step = 1.0
+
+[node name="HiloFlexible" type="Node3D" parent="." unique_id=430014499]
+script = ExtResource("2_0xm2m")
+
+[connection signal="input_event" from="OvilloLila/StaticBody3D" to="." method="_on_static_body_3d_input_event"]
+[connection signal="input_event" from="Ganchillo/StaticBody3D" to="." method="_on_ganchillo_input_event"]
+[connection signal="pressed" from="CanvasLayer/BotonContinuar" to="." method="_on_boton_continuar_pressed"]
+[connection signal="pressed" from="CanvasLayer/BotonVolver" to="." method="_on_boton_volver_pressed"]
+[connection signal="pressed" from="CanvasLayer/BotonReiniciar" to="." method="_on_boton_reiniciar_pressed"]

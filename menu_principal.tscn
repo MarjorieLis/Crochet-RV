@@ -1,0 +1,74 @@
+[gd_scene format=3 uid="uid://c1yli425x27i1"]
+
+[ext_resource type="Script" uid="uid://bbi40i5sl3mgk" path="res://menu_principal.gd" id="1_bj1uy"]
+
+[node name="MenuPrincipal" type="Control" unique_id=1445120894]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_bj1uy")
+
+[node name="Fondo" type="ColorRect" parent="." unique_id=1506612870]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.14901961, 0.15686275, 0.23529412, 1)
+
+[node name="Subtitulo" type="Label" parent="." unique_id=749423430]
+layout_mode = 0
+offset_left = 350.0
+offset_top = 165.0
+offset_right = 800.0
+offset_bottom = 205.0
+theme_override_colors/font_color = Color(0.8509804, 0.8509804, 0.9137255, 1)
+theme_override_font_sizes/font_size = 22
+text = "Aprende Crochet paso a paso"
+horizontal_alignment = 1
+
+[node name="Titulo" type="Label" parent="." unique_id=1429132914]
+layout_mode = 0
+offset_left = 350.0
+offset_top = 90.0
+offset_right = 800.0
+offset_bottom = 155.0
+theme_override_colors/font_color = Color(0.8980392, 0.827451, 1, 1)
+theme_override_font_sizes/font_size = 42
+text = "Crochet RV"
+horizontal_alignment = 1
+
+[node name="BotonNudo" type="Button" parent="." unique_id=1464869569]
+layout_mode = 0
+offset_left = 425.0
+offset_top = 265.0
+offset_right = 725.0
+offset_bottom = 320.0
+text = "Nudo deslizado
+"
+
+[node name="Cadeneta" type="Button" parent="." unique_id=695500856]
+layout_mode = 0
+offset_left = 425.0
+offset_top = 340.0
+offset_right = 725.0
+offset_bottom = 395.0
+disabled = true
+text = "Cadeneta
+"
+
+[node name="BotonPuntoBajo" type="Button" parent="." unique_id=1913810513]
+layout_mode = 0
+offset_left = 425.0
+offset_top = 415.0
+offset_right = 725.0
+offset_bottom = 470.0
+disabled = true
+text = "Punto Bajo
+"
+
+[connection signal="pressed" from="BotonNudo" to="." method="_on_boton_nudo_pressed"]
