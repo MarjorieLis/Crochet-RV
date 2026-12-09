@@ -1,5 +1,7 @@
 extends Node3D
 
+const MaterialesVisualesXR = preload("res://materiales_visuales_xr.gd")
+
 enum EstadoHilo {
 	LIBRE,
 	TRAZANDO_LAZO,
@@ -15,11 +17,13 @@ enum EstadoHilo {
 @export var color_punta_normal: Color = Color(0.78, 0.68, 0.94, 1.0)
 @export var color_punta_cerca: Color = Color(0.95, 0.88, 1.0, 1.0)
 @export var color_punta_agarrada: Color = Color(0.55, 0.95, 0.68, 1.0)
-@export var grosor: float = 0.0048
+@export var grosor: float = 0.0026
 
-const CANTIDAD_PUNTOS: int = 9
-const LONGITUD_SEGMENTO_MIN: float = 0.045
-const LONGITUD_SEGMENTO_MAX: float = 0.14
+const Y_CUELLO_GANCHO: float = 0.042
+const Y_PUNTA_GANCHO: float = 0.064
+const CANTIDAD_PUNTOS: int = 12
+const LONGITUD_SEGMENTO_MIN: float = 0.032
+const LONGITUD_SEGMENTO_MAX: float = 0.11
 const ALTURA_SUPERFICIE_MESA: float = 0.815
 const ITERACIONES_RELAJACION: int = 6
 
@@ -31,6 +35,7 @@ const DISTANCIA_CRUCE_LAZO: float = 0.095
 var estado_hilo: EstadoHilo = EstadoHilo.LIBRE
 var puntos: Array[Vector3] = []
 var tramos_extra: Array = []
+var tramos_hebra_activa: Array = []
 var tramos_base_pb: Array = []
 var tramos_resaltado_pb: Array = []
 var trazo_puntos: Array[Vector3] = []
@@ -38,6 +43,8 @@ var lazo_puntos: Array[Vector3] = []
 
 var malla_hilo: MeshInstance3D
 var material_hilo: StandardMaterial3D
+var malla_hebra_activa: MeshInstance3D
+var material_hebra_activa: StandardMaterial3D
 var malla_base_pb: MeshInstance3D
 var material_base_pb: StandardMaterial3D
 var malla_resaltado_pb: MeshInstance3D
@@ -66,7 +73,9 @@ var ultimo_pb_base_renderizado: int = -1
 var lazos_en_ganchillo: int = 1
 var lazada_en_ganchillo: bool = false
 var gancho_en_eslabon_pb: bool = false
+var progreso_lazada_cadeneta: float = 0.0
 var progreso_jalon_cadeneta: float = 0.0
+var progreso_lazada_pb: float = 0.0
 var progreso_jalon_pb: float = 0.0
 var punto_tension_local: Vector3 = Vector3.ZERO
 var usando_tension_manual: bool = false
@@ -89,17 +98,42 @@ var _ultimo_estado_resaltado_pb: int = -1
 func _ready() -> void:
 	ovillo = get_parent().get_node_or_null("OvilloLila")
 
+	var tex_hebra: Dictionary = MaterialesVisualesXR.crear_textura_hebra()
+
 	material_hilo = StandardMaterial3D.new()
 	material_hilo.albedo_color = color_hilo
-	material_hilo.roughness = 0.9
+	material_hilo.albedo_texture = tex_hebra["albedo"]
+	material_hilo.normal_enabled = true
+	material_hilo.normal_texture = tex_hebra["normal"]
+	material_hilo.normal_scale = 0.9
+	material_hilo.roughness = 0.92
 
 	malla_hilo = MeshInstance3D.new()
 	malla_hilo.material_override = material_hilo
 	add_child(malla_hilo)
 
+	material_hebra_activa = StandardMaterial3D.new()
+	material_hebra_activa.albedo_color = color_hilo.lightened(0.32)
+	material_hebra_activa.albedo_texture = tex_hebra["albedo"]
+	material_hebra_activa.normal_enabled = true
+	material_hebra_activa.normal_texture = tex_hebra["normal"]
+	material_hebra_activa.normal_scale = 0.9
+	material_hebra_activa.emission_enabled = true
+	material_hebra_activa.emission = color_hilo.lightened(0.25) * 0.16
+	material_hebra_activa.roughness = 0.85
+
+	malla_hebra_activa = MeshInstance3D.new()
+	malla_hebra_activa.material_override = material_hebra_activa
+	malla_hebra_activa.visible = false
+	add_child(malla_hebra_activa)
+
 	material_base_pb = StandardMaterial3D.new()
 	material_base_pb.albedo_color = Color(0.54, 0.44, 0.72, 1.0)
-	material_base_pb.roughness = 0.85
+	material_base_pb.albedo_texture = tex_hebra["albedo"]
+	material_base_pb.normal_enabled = true
+	material_base_pb.normal_texture = tex_hebra["normal"]
+	material_base_pb.normal_scale = 0.9
+	material_base_pb.roughness = 0.90
 
 	malla_base_pb = MeshInstance3D.new()
 	malla_base_pb.material_override = material_base_pb
@@ -127,8 +161,8 @@ func _ready() -> void:
 	material_punta.albedo_color = color_punta_normal
 
 	var esfera_punta := SphereMesh.new()
-	esfera_punta.radius = 0.022
-	esfera_punta.height = 0.044
+	esfera_punta.radius = 0.011
+	esfera_punta.height = 0.022
 
 	punta_visual = MeshInstance3D.new()
 	punta_visual.mesh = esfera_punta
@@ -191,6 +225,7 @@ func reiniciar() -> void:
 	ganchillo_objetivo = null
 	arrastrando = false
 	tramos_extra.clear()
+	tramos_hebra_activa.clear()
 	trazo_puntos.clear()
 	lazo_puntos.clear()
 	progreso_trazo_lazo = 0.0
@@ -202,7 +237,9 @@ func reiniciar() -> void:
 	lazos_en_ganchillo = 1
 	lazada_en_ganchillo = false
 	gancho_en_eslabon_pb = false
+	progreso_lazada_cadeneta = 0.0
 	progreso_jalon_cadeneta = 0.0
+	progreso_lazada_pb = 0.0
 	progreso_jalon_pb = 0.0
 	usando_tension_manual = false
 	lazo_en_dedo = false
@@ -262,12 +299,16 @@ func obtener_radio_lazo() -> float:
 func obtener_punto_hebra_trabajo_global() -> Vector3:
 	if estado_hilo in [EstadoHilo.CADENETA, EstadoHilo.PUNTO_BAJO]:
 		return to_global(_obtener_punto_hebra_cadeneta_local())
+	if estado_hilo == EstadoHilo.LAZO_FORMADO and lazo_en_dedo:
+		return to_global(centro_dedo_local - eje_dedo_local * 0.014)
 	if puntos.size() >= 2:
 		return to_global(puntos[0].lerp(puntos[1], 0.5))
 	return to_global(_calcular_ancla_ovillo())
 
 
 func puede_agarrar_punta() -> bool:
+	if estado_hilo in [EstadoHilo.CADENETA, EstadoHilo.PUNTO_BAJO] and tiene_dedos_izq:
+		return false
 	return estado_hilo in [
 		EstadoHilo.LIBRE,
 		EstadoHilo.TRAZANDO_LAZO,
@@ -310,29 +351,57 @@ func evaluar_enrollado_en_dedo(pos_dedo_mundo: Vector3, eje_dedo_mundo: Vector3,
 	actualizar_dedo_nudo(pos_dedo_mundo, eje_dedo_mundo)
 	var punta_loc: Vector3 = to_local(pos_punta_mundo)
 	var rel: Vector3 = punta_loc - centro_dedo_local
-	if rel.length() > 0.125:
-		angulo_dedo_acumulado = maxf(0.0, angulo_dedo_acumulado - 0.08)
+	if rel.length() > 0.165:
+		if rel.length() > 0.24:
+			angulo_dedo_acumulado = maxf(0.0, angulo_dedo_acumulado - 0.03)
 		vec_dedo_anterior = Vector3.ZERO
-		progreso_trazo_lazo = clampf(angulo_dedo_acumulado / 2.9, 0.0, 1.0)
+		progreso_trazo_lazo = clampf(absf(angulo_dedo_acumulado) / 2.2, 0.0, 1.0)
+		_reconstruir_enrollado_progresivo(punta_loc)
+		_actualizar_malla()
 		return false
 
 	var perp: Vector3 = rel - eje_dedo_local * rel.dot(eje_dedo_local)
-	if perp.length() >= 0.015:
+	if perp.length() >= 0.012:
 		if vec_dedo_anterior != Vector3.ZERO:
 			var d_ang: float = vec_dedo_anterior.signed_angle_to(perp, eje_dedo_local)
 			angulo_dedo_acumulado += clampf(d_ang, -0.45, 0.45)
 		vec_dedo_anterior = perp
 
-	progreso_trazo_lazo = clampf(absf(angulo_dedo_acumulado) / 2.1, 0.0, 1.0)
-	if absf(angulo_dedo_acumulado) >= 2.1:
+	progreso_trazo_lazo = clampf(absf(angulo_dedo_acumulado) / 2.2, 0.0, 1.0)
+	if progreso_trazo_lazo >= 0.99:
 		estado_hilo = EstadoHilo.LAZO_FORMADO
 		lazo_en_dedo = true
 		centro_lazo_local = centro_dedo_local
-		radio_lazo_real = 0.036
+		radio_lazo_real = 0.032
 		_reconstruir_lazo_en_dedo()
 		_actualizar_malla()
 		return true
+
+	_reconstruir_enrollado_progresivo(punta_loc)
+	_actualizar_malla()
 	return false
+
+
+func _reconstruir_enrollado_progresivo(punta_loc: Vector3) -> void:
+	var ref: Vector3 = Vector3.UP if absf(eje_dedo_local.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT
+	var u: Vector3 = eje_dedo_local.cross(ref).normalized()
+	var v: Vector3 = eje_dedo_local.cross(u).normalized()
+	var radio_env: float = 0.032
+	var ancla: Vector3 = _calcular_ancla_ovillo()
+	var entrada: Vector3 = centro_dedo_local + u * radio_env
+	var caida: Vector3 = ancla.lerp(entrada, 0.5)
+	caida.y = maxf(ALTURA_SUPERFICIE_MESA, caida.y - 0.04)
+
+	var arco: Array[Vector3] = [ancla, caida]
+	var pasos: int = maxi(2, int(round(progreso_trazo_lazo * 16.0)))
+	var signo: float = 1.0 if angulo_dedo_acumulado >= 0.0 else -1.0
+	for i in range(pasos + 1):
+		var ang: float = float(i) / 16.0 * TAU * signo
+		arco.append(centro_dedo_local + (u * cos(ang) + v * sin(ang)) * radio_env)
+	arco.append(punta_loc)
+	puntos = arco
+	tramos_extra.clear()
+	tramos_hebra_activa.clear()
 
 
 func _reconstruir_lazo_en_dedo() -> void:
@@ -340,15 +409,29 @@ func _reconstruir_lazo_en_dedo() -> void:
 	var u: Vector3 = eje_dedo_local.cross(ref).normalized()
 	var v: Vector3 = eje_dedo_local.cross(u).normalized()
 
+	# Lazo continuo suave en forma de gota/orejita (sin palitos sueltos ni cruces en "+").
 	lazo_puntos.clear()
+	var base_gota: Vector3 = centro_dedo_local - v * (radio_lazo_real * 1.15)
 	for i in range(17):
-		var ang: float = float(i) / 16.0 * TAU
-		lazo_puntos.append(centro_dedo_local + (u * cos(ang) + v * sin(ang)) * radio_lazo_real)
+		var t: float = float(i) / 16.0
+		var ang: float = -PI * 0.5 + t * TAU
+		var pt: Vector3 = centro_dedo_local + (u * cos(ang) + v * sin(ang)) * radio_lazo_real
+		pt += eje_dedo_local * (sin(t * PI) * 0.005)
+		lazo_puntos.append(pt)
 
 	tramos_extra = [lazo_puntos]
-	var entrada_lazo: Vector3 = centro_dedo_local - u * radio_lazo_real
-	var cola: Vector3 = entrada_lazo + Vector3(0.0, -0.045, 0.025)
-	puntos = [_calcular_ancla_ovillo(), entrada_lazo, cola]
+	var ancla: Vector3 = _calcular_ancla_ovillo()
+	var caida: Vector3 = ancla.lerp(base_gota, 0.5)
+	caida.y = maxf(ALTURA_SUPERFICIE_MESA, caida.y - 0.045)
+	var cola: Vector3 = base_gota + Vector3(-0.012, -0.055, 0.015)
+	puntos = [ancla, caida, base_gota, cola]
+
+	# Tramo corto de hebra activa justo detrás del centro de la orejita (para enganchar con el gancho).
+	tramos_hebra_activa = [[
+		base_gota - eje_dedo_local * 0.010,
+		centro_dedo_local - eje_dedo_local * 0.012,
+		centro_dedo_local + v * (radio_lazo_real * 0.55) - eje_dedo_local * 0.010,
+	]]
 
 
 func mover_punta_global(pos_mundo: Vector3) -> void:
@@ -394,11 +477,31 @@ func soltar_trabajo_en_mesa() -> void:
 	ganchillo_objetivo = null
 	if punta_visual:
 		punta_visual.visible = false
-	if estado_hilo == EstadoHilo.PUNTO_BAJO:
-		ultimo_pb_base_renderizado = -1
-		_reconstruir_punto_bajo()
-	elif estado_hilo == EstadoHilo.CADENETA:
-		_reconstruir_cadeneta()
+	tramos_extra.clear()
+	tramos_hebra_activa.clear()
+	tramos_resaltado_pb.clear()
+	var y_mesa: float = ALTURA_SUPERFICIE_MESA + 0.004
+	var ancla: Vector3 = _calcular_ancla_ovillo()
+	var inicio_trenza := Vector3(-0.04, y_mesa, -1.56)
+	var mid_caida: Vector3 = ancla.lerp(inicio_trenza, 0.5)
+	mid_caida.y = minf(mid_caida.y, y_mesa + 0.015)
+	puntos = [ancla, mid_caida, inicio_trenza]
+	# Pequeña trenza tejida apoyada limpiamente sobre la mesa.
+	var dir_mesa := Vector3(1.0, 0.0, 0.08).normalized()
+	var ancho_mesa := Vector3(-0.08, 0.0, 1.0).normalized()
+	var total_esl: int = maxi(3, cantidad_cadenetas + cantidad_puntos_bajos)
+	for k in range(total_esl):
+		var c_esl: Vector3 = inicio_trenza + dir_mesa * (float(k) * 0.015)
+		tramos_extra.append(_crear_eslabon_v(c_esl, dir_mesa, ancho_mesa, Vector3.UP, 0.0085, 0.0055))
+	var fin_trenza: Vector3 = inicio_trenza + dir_mesa * (float(total_esl) * 0.015)
+	tramos_extra.append([fin_trenza, fin_trenza + Vector3(0.032, 0.0, 0.018)])
+	ultimo_pb_base_renderizado = -1
+	if malla_base_pb:
+		malla_base_pb.visible = false
+		malla_base_pb.mesh = null
+	if malla_resaltado_pb:
+		malla_resaltado_pb.visible = false
+		malla_resaltado_pb.mesh = null
 	_actualizar_malla()
 
 
@@ -511,10 +614,10 @@ func punto_dentro_de_lazo(pos_mundo: Vector3) -> bool:
 		return false
 	var pos_local: Vector3 = to_local(pos_mundo)
 	if lazo_en_dedo:
-		return pos_local.distance_to(centro_lazo_local) <= maxf(radio_lazo_real * 1.45, 0.062)
+		return pos_local.distance_to(centro_lazo_local) <= maxf(radio_lazo_real * 1.45, 0.060)
 	var dist_xz: float = Vector2(pos_local.x - centro_lazo_local.x, pos_local.z - centro_lazo_local.z).length()
 	var dist_y: float = absf(pos_local.y - centro_lazo_local.y)
-	return dist_xz <= maxf(radio_lazo_real * 0.95, 0.075) and dist_y <= 0.075
+	return dist_xz <= maxf(radio_lazo_real * 1.35, 0.095) and dist_y <= 0.10
 
 
 func actualizar_guia_enhebrado(
@@ -523,7 +626,8 @@ func actualizar_guia_enhebrado(
 	indice_ok: bool,
 	pos_menique_mundo: Vector3,
 	pos_anular_mundo: Vector3,
-	pos_indice_mundo: Vector3
+	pos_indice_mundo: Vector3,
+	pos_palma_mundo: Vector3 = Vector3.ZERO
 ) -> void:
 	enhebrado_menique_fijo = menique_ok
 	enhebrado_anular_fijo = anular_ok
@@ -534,6 +638,8 @@ func actualizar_guia_enhebrado(
 		pos_anular_izq_local = _limitar_sobre_mesa(to_local(pos_anular_mundo))
 	if pos_indice_mundo != Vector3.ZERO:
 		pos_indice_izq_local = _limitar_sobre_mesa(to_local(pos_indice_mundo))
+	if pos_palma_mundo != Vector3.ZERO:
+		pos_palma_izq_local = _limitar_sobre_mesa(to_local(pos_palma_mundo))
 	if estado_hilo == EstadoHilo.LIBRE:
 		_aplicar_ruta_enhebrado()
 		_actualizar_malla()
@@ -546,18 +652,32 @@ func _aplicar_ruta_enhebrado() -> void:
 		return
 
 	var ancla: Vector3 = _calcular_ancla_ovillo()
-	var ruta: Array[Vector3] = [ancla]
+	# Desplazamientos hacia la cara visible (palma/arriba) para que la lana nunca se hunda dentro de los dedos.
+	var p_men_vis: Vector3 = pos_menique_izq_local + Vector3(0.0, -0.008, 0.018)
+	var p_anu_vis: Vector3 = pos_anular_izq_local + Vector3(0.0, 0.002, 0.020)
+	var p_ind_vis: Vector3 = pos_indice_izq_local + Vector3(0.0, 0.015, 0.012)
+	var caida_ovillo: Vector3 = ancla.lerp(p_men_vis, 0.5)
+	caida_ovillo.y = maxf(ALTURA_SUPERFICIE_MESA, caida_ovillo.y - 0.045)
+
+	var ruta: Array[Vector3] = [ancla, caida_ovillo]
 	if enhebrado_menique_fijo:
-		ruta.append(pos_menique_izq_local)
+		ruta.append(p_men_vis)
 	if enhebrado_anular_fijo:
-		ruta.append(pos_anular_izq_local)
+		ruta.append(p_anu_vis)
 	if enhebrado_indice_fijo:
-		ruta.append(pos_indice_izq_local)
+		ruta.append(p_ind_vis)
 
 	var punta_actual: Vector3 = puntos[puntos.size() - 1]
 	if enhebrado_indice_fijo and not arrastrando:
-		punta_actual = _limitar_sobre_mesa(pos_indice_izq_local + Vector3(0.055, -0.025, 0.025))
-	ruta.append(punta_actual)
+		# Caída natural suave desde el dedo índice hacia abajo (sin ángulo rígido flotante).
+		var caida_1: Vector3 = _limitar_sobre_mesa(p_ind_vis + Vector3(0.026, -0.042, 0.008))
+		var caida_2: Vector3 = _limitar_sobre_mesa(p_ind_vis + Vector3(0.036, -0.105, 0.014))
+		ruta.append(caida_1)
+		ruta.append(caida_2)
+		if punta_visual:
+			punta_visual.visible = false
+	else:
+		ruta.append(punta_actual)
 
 	var total_seg: int = ruta.size() - 1
 	for i in range(CANTIDAD_PUNTOS):
@@ -623,7 +743,7 @@ func enganchar_con_ganchillo(nodo_ganchillo: Node3D) -> void:
 func actualizar_salida_nudo(progreso: float) -> void:
 	if estado_hilo != EstadoHilo.ENGANCHADO:
 		return
-	progreso_salida_nudo = clampf(maxf(progreso_salida_nudo, progreso), 0.0, 1.0)
+	progreso_salida_nudo = clampf(progreso, 0.0, 1.0)
 	_reconstruir_segunda_mitad_ganchillo()
 	_actualizar_malla()
 
@@ -661,37 +781,54 @@ func _reconstruir_segunda_mitad_ganchillo() -> void:
 		return
 
 	if estado_hilo == EstadoHilo.ENGANCHADO:
-		# Mientras saca la lazada, el bucle exterior se contrae gradualmente siguiendo el tirón.
-		var punta_ganchillo: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, 0.19, 0.0)))
-		var nuevos: Array[Vector3] = [_calcular_ancla_ovillo()]
-		var compresion: float = progreso_salida_nudo * 0.45
+		# Mientras sacas la lazada, ves en vivo cómo la hebra activa sale doblada en "U" a través del bucle.
+		var punta_ganchillo: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, Y_PUNTA_GANCHO, 0.0)))
+		var cuello_ganchillo: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, Y_CUELLO_GANCHO, 0.0)))
+		var ancla: Vector3 = _calcular_ancla_ovillo()
+		var compresion: float = progreso_salida_nudo * 0.55
+		var bucle_contraido: Array[Vector3] = []
 		for p in lazo_puntos:
-			nuevos.append(p.lerp(centro_lazo_local, compresion))
-		nuevos.append(centro_lazo_local)
-		nuevos.append(punta_ganchillo)
-		nuevos.append(centro_lazo_local + Vector3(0.04, 0.01, 0.03))
-		puntos = nuevos
+			bucle_contraido.append(p.lerp(centro_lazo_local, compresion))
+		tramos_extra = [bucle_contraido]
+		puntos = [ancla, ancla.lerp(centro_lazo_local, 0.5), centro_lazo_local]
+		# Hebra activa en tono más claro saliendo por el centro del bucle hacia el gancho.
+		tramos_hebra_activa = [[
+			centro_lazo_local + Vector3(-0.015, 0.0, -0.010),
+			centro_lazo_local,
+			punta_ganchillo,
+			cuello_ganchillo,
+			centro_lazo_local + Vector3(0.022, -0.012, 0.016),
+		]]
 		return
 
-	# En AJUSTANDO / AJUSTADO el lazo rodea el vástago y se cierra según factor_ajuste.
-	var centro: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, 0.14, 0.0)))
+	tramos_hebra_activa.clear()
+	tramos_extra.clear()
+	# En AJUSTANDO / AJUSTADO el lazo rodea el cuello metálico y las dos hebras (ovillo + cola) bajan juntas al jalar.
+	var centro: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, Y_CUELLO_GANCHO, 0.0)))
 	var basis_local: Basis = global_transform.basis.inverse() * ganchillo_objetivo.global_transform.basis
 	var eje_x: Vector3 = basis_local.x.normalized()
 	var eje_y: Vector3 = basis_local.y.normalized()
 	var eje_z: Vector3 = basis_local.z.normalized()
 
-	var radio_actual: float = lerpf(0.055, 0.013, factor_ajuste)
-	var nudo_puntos: Array[Vector3] = []
-	nudo_puntos.append(_calcular_ancla_ovillo())
-	nudo_puntos.append(centro - eje_x * (radio_actual + 0.03))
+	var radio_actual: float = lerpf(0.026, 0.0085, factor_ajuste)
+	var ancla: Vector3 = _calcular_ancla_ovillo()
+	var base_nudo: Vector3 = centro - eje_x * (radio_actual + 0.006) - Vector3(0.0, 0.006, 0.0)
+	var mid_cat: Vector3 = ancla.lerp(base_nudo, 0.5)
+	mid_cat.y = maxf(ALTURA_SUPERFICIE_MESA, mid_cat.y - 0.045)
 
+	var nudo_puntos: Array[Vector3] = [ancla, mid_cat, base_nudo]
 	for i in range(17):
 		var ang: float = float(i) / 16.0 * TAU
 		nudo_puntos.append(centro + (eje_x * cos(ang) + eje_z * sin(ang)) * radio_actual)
 
-	var largo_cola: float = lerpf(0.11, 0.055, factor_ajuste)
-	nudo_puntos.append(centro + eje_x * (radio_actual + 0.025) - eje_y * 0.02)
-	nudo_puntos.append(centro + eje_x * (radio_actual + largo_cola) - eje_y * 0.05)
+	var largo_cola: float = lerpf(0.075, 0.048, factor_ajuste)
+	var cola_extremo: Vector3 = base_nudo + Vector3(-0.045, -largo_cola, 0.015)
+	if estado_hilo == EstadoHilo.AJUSTANDO and arrastrando and puntos.size() >= 2:
+		cola_extremo = puntos[puntos.size() - 1]
+	var cola_mid: Vector3 = base_nudo.lerp(cola_extremo, 0.5)
+	nudo_puntos.append(base_nudo)
+	nudo_puntos.append(cola_mid)
+	nudo_puntos.append(cola_extremo)
 	puntos = nudo_puntos
 
 
@@ -701,8 +838,11 @@ func iniciar_modo_cadeneta(nodo_ganchillo: Node3D) -> void:
 	arrastrando = false
 	cantidad_cadenetas = 0
 	lazada_en_ganchillo = false
+	progreso_lazada_cadeneta = 0.0
+	progreso_jalon_cadeneta = 0.0
 	usando_tension_manual = false
 	tramos_extra.clear()
+	tramos_hebra_activa.clear()
 	if punta_visual:
 		punta_visual.visible = true
 	if ganchillo_objetivo:
@@ -711,10 +851,19 @@ func iniciar_modo_cadeneta(nodo_ganchillo: Node3D) -> void:
 	_actualizar_malla()
 
 
+func actualizar_progreso_lazada_cadeneta(progreso: float) -> void:
+	if estado_hilo != EstadoHilo.CADENETA:
+		return
+	progreso_lazada_cadeneta = clampf(progreso, 0.0, 1.0)
+	_reconstruir_cadeneta()
+	_actualizar_malla()
+
+
 func activar_lazada_cadeneta() -> void:
 	if estado_hilo != EstadoHilo.CADENETA:
 		return
 	lazada_en_ganchillo = true
+	progreso_lazada_cadeneta = 1.0
 	progreso_jalon_cadeneta = 0.0
 	_reconstruir_cadeneta()
 	_actualizar_malla()
@@ -732,6 +881,7 @@ func completar_eslabon_cadeneta() -> void:
 	if estado_hilo != EstadoHilo.CADENETA:
 		return
 	lazada_en_ganchillo = false
+	progreso_lazada_cadeneta = 0.0
 	progreso_jalon_cadeneta = 0.0
 	cantidad_cadenetas += 1
 	_reconstruir_cadeneta()
@@ -741,17 +891,17 @@ func completar_eslabon_cadeneta() -> void:
 func tension_cadeneta_activa() -> bool:
 	if not (estado_hilo in [EstadoHilo.CADENETA, EstadoHilo.PUNTO_BAJO]) or ganchillo_objetivo == null:
 		return false
-	var centro: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, 0.145, 0.0)))
-	if tiene_dedos_izq and pos_indice_izq_local.y >= 0.84 and pos_indice_izq_local.distance_to(centro) >= 0.085:
+	var centro: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, Y_CUELLO_GANCHO, 0.0)))
+	if tiene_dedos_izq and pos_indice_izq_local.y >= 0.78 and pos_indice_izq_local.distance_to(centro) >= 0.045:
 		return true
 	if not usando_tension_manual:
 		return false
-	return punto_tension_local.y >= 0.82 and punto_tension_local.distance_to(centro) >= 0.085
+	return punto_tension_local.y >= 0.78 and punto_tension_local.distance_to(centro) >= 0.045
 
 
 func obtener_segmento_hebra_cadeneta_global() -> Array[Vector3]:
 	var p_hebra: Vector3 = to_global(_obtener_punto_hebra_cadeneta_local())
-	var p_gancho: Vector3 = ganchillo_objetivo.to_global(Vector3(0.0, 0.14, 0.0)) if ganchillo_objetivo else p_hebra
+	var p_gancho: Vector3 = ganchillo_objetivo.to_global(Vector3(0.0, Y_CUELLO_GANCHO, 0.0)) if ganchillo_objetivo else p_hebra
 	return [p_hebra, p_gancho]
 
 
@@ -815,7 +965,7 @@ func mostrar_demo_nudo(fase: float, nodo_ganchillo: Node3D) -> void:
 			pos_cabeza = dentro.lerp(salida, (t2 - 0.5) * 2.0)
 
 		var orient := Basis.from_euler(Vector3(-0.95, 0.40, -0.15))
-		var origen_gancho: Vector3 = pos_cabeza - orient.y * 0.19
+		var origen_gancho: Vector3 = pos_cabeza - orient.y * Y_PUNTA_GANCHO
 		nodo_ganchillo.global_transform = Transform3D(orient, get_parent().to_global(origen_gancho))
 
 		var lazo_demo: Array[Vector3] = [ancla, centro_lazo + Vector3(-radio_lazo - 0.04, -0.02, 0.0)]
@@ -832,7 +982,7 @@ func mostrar_demo_nudo(fase: float, nodo_ganchillo: Node3D) -> void:
 		var t3: float = clampf((fase - 0.65) / 0.25, 0.0, 1.0)
 		var orient3 := Basis.from_euler(Vector3(-0.90, 0.42, -0.15))
 		var pos_cuello := Vector3(0.02, 0.98, -1.56)
-		nodo_ganchillo.global_transform = Transform3D(orient3, get_parent().to_global(pos_cuello - orient3.y * 0.14))
+		nodo_ganchillo.global_transform = Transform3D(orient3, get_parent().to_global(pos_cuello - orient3.y * Y_CUELLO_GANCHO))
 		factor_ajuste = t3
 		estado_hilo = EstadoHilo.AJUSTANDO
 		_reconstruir_segunda_mitad_ganchillo()
@@ -889,24 +1039,51 @@ func _obtener_punto_hebra_cadeneta_local() -> Vector3:
 	var ancla: Vector3 = _calcular_ancla_ovillo()
 	if ganchillo_objetivo == null:
 		return ancla + Vector3(0.15, 0.04, 0.10)
-	var centro: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, 0.14, 0.0)))
-	return _limitar_sobre_mesa(ancla.lerp(centro, 0.55) + Vector3(0.0, 0.06, 0.05))
+	var centro: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, Y_CUELLO_GANCHO, 0.0)))
+	return _limitar_sobre_mesa(ancla.lerp(centro, 0.55) + Vector3(0.0, 0.05, 0.04))
 
 
 func _construir_hebra_trabajo(destino_trabajo: Vector3) -> Array[Vector3]:
+	var ancla: Vector3 = _calcular_ancla_ovillo()
 	if tiene_dedos_izq:
-		# Trayecto natural por la cara palmar: ovillo -> meñique -> palma -> índice extendido -> ganchillo.
+		# La lana sube desde el ovillo con caída natural y pasa directamente por el ojal del anillo guía-hilo sobre el índice izquierdo.
+		var p_anillo: Vector3 = pos_indice_izq_local + Vector3(0.0, 0.016, 0.004)
+		var caida: Vector3 = ancla.lerp(p_anillo, 0.48)
+		caida.y = maxf(ALTURA_SUPERFICIE_MESA, caida.y - 0.055)
 		return [
-			_calcular_ancla_ovillo(),
-			pos_menique_izq_local,
-			pos_palma_izq_local,
-			pos_indice_izq_local,
+			ancla,
+			caida,
+			p_anillo,
 			destino_trabajo,
 		]
+	var p_hebra: Vector3 = _obtener_punto_hebra_cadeneta_local()
+	var caida_libre: Vector3 = ancla.lerp(p_hebra, 0.5)
+	caida_libre.y = maxf(ALTURA_SUPERFICIE_MESA, caida_libre.y - 0.045)
 	return [
-		_calcular_ancla_ovillo(),
-		_obtener_punto_hebra_cadeneta_local(),
+		ancla,
+		caida_libre,
+		p_hebra,
 		destino_trabajo,
+	]
+
+
+func _crear_eslabon_v(
+	centro_esl: Vector3,
+	dir_cadena: Vector3,
+	ancho_cad: Vector3,
+	prof_cad: Vector3,
+	largo: float = 0.0095,
+	ancho: float = 0.0052
+) -> Array[Vector3]:
+	# Eslabón en "V" / espiga compacto como una cadeneta real de crochet.
+	return [
+		centro_esl - dir_cadena * largo,
+		centro_esl - dir_cadena * (largo * 0.35) + ancho_cad * (ancho * 0.92) + prof_cad * 0.0018,
+		centro_esl + dir_cadena * (largo * 0.55) + ancho_cad * (ancho * 0.65) + prof_cad * 0.0012,
+		centro_esl + dir_cadena * largo,
+		centro_esl + dir_cadena * (largo * 0.55) - ancho_cad * (ancho * 0.65) - prof_cad * 0.0012,
+		centro_esl - dir_cadena * (largo * 0.35) - ancho_cad * (ancho * 0.92) - prof_cad * 0.0018,
+		centro_esl - dir_cadena * largo,
 	]
 
 
@@ -915,35 +1092,48 @@ func _reconstruir_cadeneta() -> void:
 		return
 
 	tramos_extra.clear()
-	var centro: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, 0.14, 0.0)))
-	var punta_gancho: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, 0.185, 0.0)))
+	tramos_hebra_activa.clear()
+	var centro: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, Y_CUELLO_GANCHO, 0.0)))
+	var punta_gancho: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, Y_PUNTA_GANCHO, 0.0)))
 	var basis_local: Basis = global_transform.basis.inverse() * ganchillo_objetivo.global_transform.basis
 	var eje_x: Vector3 = basis_local.x.normalized()
 	var eje_y: Vector3 = basis_local.y.normalized()
 	var eje_z: Vector3 = basis_local.z.normalized()
 
-	var destino_trabajo: Vector3 = punta_gancho if lazada_en_ganchillo else centro
-	var principal: Array[Vector3] = _construir_hebra_trabajo(destino_trabajo)
-	if lazada_en_ganchillo:
-		for i in range(13):
-			var ang_laz: float = float(i) / 12.0 * TAU
-			principal.append(punta_gancho + (eje_x * cos(ang_laz) + eje_z * sin(ang_laz)) * 0.013)
-	puntos = principal
+	var t_lazada: float = 1.0 if lazada_en_ganchillo else progreso_lazada_cadeneta
+	var destino_trabajo: Vector3 = centro.lerp(punta_gancho, t_lazada)
 
-	# Lazo activo que se desliza hacia la punta del gancho al pasar la lazada.
-	var offset_desliz: float = lerpf(0.14, 0.192, progreso_jalon_cadeneta) if lazada_en_ganchillo else 0.14
-	var radio_desliz: float = lerpf(0.020, 0.015, progreso_jalon_cadeneta) if lazada_en_ganchillo else 0.019
+	# 1. Hebra de trabajo en tono más claro: se envuelve progresivamente (0% -> 100%) alrededor del gancho.
+	var hebra_activa: Array[Vector3] = _construir_hebra_trabajo(destino_trabajo)
+	if t_lazada > 0.05:
+		var pasos_env: int = maxi(2, int(round(t_lazada * 12.0)))
+		var ang_max: float = t_lazada * TAU * 0.85
+		var radio_env: float = 0.0072
+		for i in range(pasos_env + 1):
+			var ang_laz: float = float(i) / float(pasos_env) * ang_max
+			hebra_activa.append(punta_gancho + (eje_x * cos(ang_laz) + eje_z * sin(ang_laz)) * radio_env)
+	if lazada_en_ganchillo and progreso_jalon_cadeneta > 0.02:
+		# Al jalar hacia atrás, se ve la lazada doblada en "U" atravesando el lazo anterior.
+		var offset_bucle: float = lerpf(Y_PUNTA_GANCHO, Y_CUELLO_GANCHO - 0.006, progreso_jalon_cadeneta)
+		var pos_u: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, offset_bucle, 0.0)))
+		hebra_activa.append(pos_u - eje_x * 0.005)
+		hebra_activa.append(pos_u)
+	tramos_hebra_activa.append(hebra_activa)
+
+	# 2. Lazo activo en el gancho (escala didáctica clara de ~2.2 cm) que se desliza por la punta al pasar la lazada.
+	var offset_desliz: float = lerpf(Y_CUELLO_GANCHO, Y_PUNTA_GANCHO + 0.012, progreso_jalon_cadeneta) if lazada_en_ganchillo else Y_CUELLO_GANCHO
+	var radio_desliz: float = lerpf(0.0115, 0.0075, progreso_jalon_cadeneta) if lazada_en_ganchillo else 0.0110
 	var centro_desliz: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, offset_desliz, 0.0)))
 	var lazo_activo: Array[Vector3] = []
 	for i in range(17):
 		var ang: float = float(i) / 16.0 * TAU
 		lazo_activo.append(centro_desliz + (eje_x * cos(ang) + eje_z * sin(ang)) * radio_desliz)
-	tramos_extra.append(lazo_activo)
+	puntos = lazo_activo
 
-	# Eslabones de cadeneta ya tejidos colgando naturalmente hacia abajo / hacia el pulgar izquierdo.
-	var dir_cadena: Vector3 = Vector3.DOWN
-	if tiene_dedos_izq and pos_pulgar_izq_local.distance_to(centro) > 0.025:
-		dir_cadena = (pos_pulgar_izq_local - centro).normalized().lerp(Vector3.DOWN, 0.45).normalized()
+	# 3. Trenza de cadenetas en "V" creciendo hacia el pulgar izquierdo.
+	var dir_cadena: Vector3 = Vector3(-0.85, -0.52, 0.0).normalized()
+	if tiene_dedos_izq and pos_pulgar_izq_local.distance_to(centro) > 0.015:
+		dir_cadena = (pos_pulgar_izq_local - centro).normalized().lerp(Vector3(-0.7, -0.7, 0.0).normalized(), 0.25).normalized()
 	var ancho_cad: Vector3 = dir_cadena.cross(Vector3.FORWARD)
 	if ancho_cad.length_squared() < 0.001:
 		ancho_cad = eje_x
@@ -952,23 +1142,15 @@ func _reconstruir_cadeneta() -> void:
 	var prof_cad: Vector3 = ancho_cad.cross(dir_cadena).normalized()
 
 	for k in range(cantidad_cadenetas):
-		var centro_eslabon: Vector3 = centro + dir_cadena * (0.028 + float(k) * 0.032)
-		var eslabon: Array[Vector3] = []
-		for j in range(13):
-			var ang_e: float = float(j) / 12.0 * TAU
-			var desplazamiento: Vector3 = (
-				ancho_cad * (cos(ang_e) * 0.015)
-				+ dir_cadena * (sin(ang_e) * 0.021)
-				+ prof_cad * (cos(ang_e * 2.0) * 0.004)
-			)
-			eslabon.append(centro_eslabon + desplazamiento)
-		tramos_extra.append(eslabon)
+		var centro_eslabon: Vector3 = centro + dir_cadena * (0.016 + float(k) * 0.018)
+		tramos_extra.append(_crear_eslabon_v(centro_eslabon, dir_cadena, ancho_cad, prof_cad, 0.0125, 0.0068))
 
-	# Colita corta al final de la cadeneta (donde queda el nudo inicial).
-	var base_cola: Vector3 = centro + dir_cadena * (0.020 + float(cantidad_cadenetas) * 0.032)
+	# Colita corta y natural al final de la cadeneta (nudo inicial).
+	var base_cola: Vector3 = centro + dir_cadena * (0.012 + float(cantidad_cadenetas) * 0.018)
 	var cola: Array[Vector3] = [
 		base_cola,
-		base_cola + dir_cadena * 0.042 + ancho_cad * 0.012,
+		base_cola + dir_cadena * 0.022 + Vector3(0.0, -0.014, 0.006),
+		base_cola + dir_cadena * 0.036 + Vector3(0.0, -0.034, 0.010),
 	]
 	tramos_extra.append(cola)
 
@@ -977,11 +1159,13 @@ func iniciar_modo_punto_bajo(nodo_ganchillo: Node3D) -> void:
 	estado_hilo = EstadoHilo.PUNTO_BAJO
 	ganchillo_objetivo = nodo_ganchillo
 	arrastrando = false
+	tramos_hebra_activa.clear()
 	cantidad_puntos_bajos = 0
 	ultimo_pb_base_renderizado = -1
 	lazos_en_ganchillo = 1
 	lazada_en_ganchillo = false
 	gancho_en_eslabon_pb = false
+	progreso_lazada_pb = 0.0
 	progreso_jalon_pb = 0.0
 	usando_tension_manual = false
 	if punta_visual:
@@ -994,16 +1178,17 @@ func iniciar_modo_punto_bajo(nodo_ganchillo: Node3D) -> void:
 
 func _obtener_centros_eslabones_pb() -> Array[Vector3]:
 	if tiene_dedos_izq:
-		var base_pulgar: Vector3 = pos_pulgar_izq_local + Vector3(0.018, -0.014, -0.008)
+		# Coloca la cadeneta base en el espacio limpio frente a tu mano izquierda (sin encimarse con los dedos ni el anillo).
+		var centro_cad: Vector3 = pos_indice_izq_local + Vector3(0.068, -0.028, 0.010)
 		return [
-			base_pulgar + Vector3(-0.052, 0.0, 0.0),
-			base_pulgar,
-			base_pulgar + Vector3(0.052, 0.0, 0.0),
+			centro_cad + Vector3(-0.028, 0.0, 0.0),
+			centro_cad,
+			centro_cad + Vector3(0.028, 0.0, 0.0),
 		]
 	return [
-		Vector3(-0.072, 0.94, -1.50),
-		Vector3(-0.012, 0.94, -1.50),
-		Vector3(0.048, 0.94, -1.50),
+		Vector3(-0.044, 0.94, -1.50),
+		Vector3(-0.018, 0.94, -1.50),
+		Vector3(0.008, 0.94, -1.50),
 	]
 
 
@@ -1029,10 +1214,19 @@ func entrar_eslabon_pb() -> void:
 	_actualizar_malla()
 
 
+func actualizar_progreso_lazada_pb(progreso: float) -> void:
+	if estado_hilo != EstadoHilo.PUNTO_BAJO:
+		return
+	progreso_lazada_pb = clampf(progreso, 0.0, 1.0)
+	_reconstruir_punto_bajo()
+	_actualizar_malla()
+
+
 func activar_lazada_pb() -> void:
 	if estado_hilo != EstadoHilo.PUNTO_BAJO:
 		return
 	lazada_en_ganchillo = true
+	progreso_lazada_pb = 1.0
 	progreso_jalon_pb = 0.0
 	_reconstruir_punto_bajo()
 	_actualizar_malla()
@@ -1052,6 +1246,7 @@ func completar_primer_lazo_pb() -> void:
 	lazos_en_ganchillo = 2
 	lazada_en_ganchillo = false
 	gancho_en_eslabon_pb = false
+	progreso_lazada_pb = 0.0
 	progreso_jalon_pb = 0.0
 	_reconstruir_punto_bajo()
 	_actualizar_malla()
@@ -1063,6 +1258,7 @@ func completar_punto_bajo() -> void:
 	lazos_en_ganchillo = 1
 	lazada_en_ganchillo = false
 	gancho_en_eslabon_pb = false
+	progreso_lazada_pb = 0.0
 	progreso_jalon_pb = 0.0
 	cantidad_puntos_bajos += 1
 	_reconstruir_punto_bajo()
@@ -1138,7 +1334,7 @@ func mostrar_demo_punto_bajo(fase: float, nodo_ganchillo: Node3D) -> void:
 
 	# Inclinación lateral para ver de perfil el ganchillo y distinguir claramente 1 o 2 orificios.
 	var orient := Basis.from_euler(Vector3(-0.72, 0.68, -0.12))
-	nodo_ganchillo.global_transform = Transform3D(orient, get_parent().to_global(pos_cabeza - orient.y * 0.205))
+	nodo_ganchillo.global_transform = Transform3D(orient, get_parent().to_global(pos_cabeza - orient.y * Y_PUNTA_GANCHO))
 	if punta_visual:
 		punta_visual.visible = true
 
@@ -1151,10 +1347,11 @@ func _reconstruir_punto_bajo() -> void:
 		return
 
 	tramos_extra.clear()
+	tramos_hebra_activa.clear()
 	tramos_resaltado_pb.clear()
 
-	var centro: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, 0.145, 0.0)))
-	var punta_gancho: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, 0.205, 0.0)))
+	var centro: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, Y_CUELLO_GANCHO, 0.0)))
+	var punta_gancho: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, Y_PUNTA_GANCHO, 0.0)))
 	var basis_local: Basis = global_transform.basis.inverse() * ganchillo_objetivo.global_transform.basis
 	var eje_x: Vector3 = basis_local.x.normalized()
 	var eje_y: Vector3 = basis_local.y.normalized()
@@ -1166,43 +1363,43 @@ func _reconstruir_punto_bajo() -> void:
 	else:
 		ancho_lazo = ancho_lazo.normalized()
 
-	var destino_trabajo: Vector3 = punta_gancho if lazada_en_ganchillo else centro
-	var principal: Array[Vector3] = _construir_hebra_trabajo(destino_trabajo)
-	if lazada_en_ganchillo:
+	var t_laz_pb: float = 1.0 if lazada_en_ganchillo else progreso_lazada_pb
+	var destino_trabajo: Vector3 = centro.lerp(punta_gancho, t_laz_pb)
+	var hebra_act_pb: Array[Vector3] = _construir_hebra_trabajo(destino_trabajo)
+	if t_laz_pb > 0.05:
+		var pasos_env: int = maxi(2, int(round(t_laz_pb * 12.0)))
+		var ang_max: float = t_laz_pb * TAU * 0.85
 		var envuelta: Array[Vector3] = []
-		for i in range(13):
-			var ang_laz: float = float(i) / 12.0 * TAU
-			var pt_env: Vector3 = punta_gancho + (eje_x * cos(ang_laz) + eje_z * sin(ang_laz)) * 0.015
-			principal.append(pt_env)
+		for i in range(pasos_env + 1):
+			var ang_laz: float = float(i) / float(pasos_env) * ang_max
+			var pt_env: Vector3 = punta_gancho + (eje_x * cos(ang_laz) + eje_z * sin(ang_laz)) * 0.0072
+			hebra_act_pb.append(pt_env)
 			envuelta.append(pt_env)
-		tramos_resaltado_pb.append(envuelta)
-	puntos = principal
+		if lazada_en_ganchillo:
+			tramos_resaltado_pb.append(envuelta)
+	tramos_hebra_activa.append(hebra_act_pb)
 
-	# Base estática de cadenetas y postes completados (solo se reconstruye cuando cambia el conteo).
+	# Base dinámica de cadenetas en "V" y puntos bajos compactos (sigue siempre la mano izquierda).
 	var eslabones: Array[Vector3] = _obtener_centros_eslabones_pb()
 	var idx_objetivo: int = 1 if cantidad_puntos_bajos == 0 else 0
 	var indices_hechos: Array[int] = [1, 0]
-	if ultimo_pb_base_renderizado != cantidad_puntos_bajos:
-		tramos_base_pb.clear()
-		for k in range(eslabones.size()):
-			tramos_base_pb.append(_crear_ovalo_eslabon(eslabones[k], 0.028, 0.019))
-			if k < eslabones.size() - 1:
-				tramos_base_pb.append([
-					eslabones[k] + Vector3(0.026, 0.0, 0.0),
-					eslabones[k + 1] - Vector3(0.026, 0.0, 0.0),
-				])
-		# Colita inicial en el extremo izquierdo de la cadeneta.
-		tramos_base_pb.append([
-			eslabones[0] - Vector3(0.028, 0.0, 0.0),
-			eslabones[0] - Vector3(0.055, 0.035, -0.015),
-		])
-		# Postes en "V" de Punto Bajo ya completados encima de cada eslabón.
-		for p_idx in range(mini(cantidad_puntos_bajos, indices_hechos.size())):
-			var base_pb: Vector3 = eslabones[indices_hechos[p_idx]]
-			var tope_pb: Vector3 = base_pb + Vector3(0.0, 0.048, 0.0)
-			tramos_base_pb.append([base_pb + Vector3(-0.014, 0.008, 0.0), tope_pb + Vector3(-0.009, 0.0, 0.004)])
-			tramos_base_pb.append([base_pb + Vector3(0.014, 0.008, 0.0), tope_pb + Vector3(0.009, 0.0, -0.004)])
-			tramos_base_pb.append(_crear_ovalo_eslabon(tope_pb + Vector3(0.0, 0.010, 0.0), 0.022, 0.011))
+	tramos_base_pb.clear()
+	for k in range(eslabones.size()):
+		tramos_base_pb.append(_crear_eslabon_v(eslabones[k], Vector3.RIGHT, Vector3.UP, Vector3.FORWARD, 0.013, 0.008))
+	# Colita inicial en el extremo izquierdo de la cadeneta.
+	tramos_base_pb.append([
+		eslabones[0] - Vector3(0.013, 0.0, 0.0),
+		eslabones[0] - Vector3(0.032, 0.018, -0.006),
+	])
+	# Puntos bajos compactos en "V" tejida encima de cada eslabón.
+	for p_idx in range(mini(cantidad_puntos_bajos, indices_hechos.size())):
+		var base_pb: Vector3 = eslabones[indices_hechos[p_idx]]
+		var tope_pb: Vector3 = base_pb + Vector3(0.0, 0.020, 0.0)
+		tramos_base_pb.append([base_pb + Vector3(-0.006, 0.003, 0.0), tope_pb + Vector3(-0.004, 0.0, 0.002)])
+		tramos_base_pb.append([base_pb + Vector3(0.006, 0.003, 0.0), tope_pb + Vector3(0.004, 0.0, -0.002)])
+		tramos_base_pb.append(_crear_eslabon_v(tope_pb + Vector3(0.0, 0.004, 0.0), Vector3.RIGHT, Vector3.FORWARD, Vector3.UP, 0.011, 0.0055))
+	ultimo_pb_base_renderizado = -1
+	_ultimo_estado_resaltado_pb = -1
 
 	if cantidad_puntos_bajos < 2:
 		if lazada_en_ganchillo:
@@ -1211,22 +1408,22 @@ func _reconstruir_punto_bajo() -> void:
 		elif gancho_en_eslabon_pb:
 			if material_resaltado_pb:
 				material_resaltado_pb.albedo_color = Color(0.10, 0.86, 0.44, 1.0)
-			tramos_resaltado_pb.append(_crear_ovalo_eslabon(eslabones[idx_objetivo], 0.031, 0.022))
+			tramos_resaltado_pb.append(_crear_ovalo_eslabon(eslabones[idx_objetivo], 0.015, 0.010))
 		else:
 			if material_resaltado_pb:
 				material_resaltado_pb.albedo_color = Color(0.02, 0.58, 1.0, 1.0)
-			tramos_resaltado_pb.append(_crear_ovalo_eslabon(eslabones[idx_objetivo], 0.031, 0.022))
+			tramos_resaltado_pb.append(_crear_ovalo_eslabon(eslabones[idx_objetivo], 0.015, 0.010))
 
-	# Orificios/lazos colgando claramente debajo del vástago metálico (1 o 2 orificios).
-	var pos_fondo_lazo0: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, 0.125, 0.0))) + Vector3(0.0, -0.032, 0.0)
+	# Orificios/lazos bien legibles en el cuello metálico del gancho (1 o 2 lazos claros).
+	var pos_fondo_lazo0: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, 0.032, 0.0))) + Vector3(0.0, -0.014, 0.0)
 	var centros_orificios: Array[Vector3] = []
 	for l_idx in range(lazos_en_ganchillo):
-		var base_y: float = 0.125 + float(l_idx) * 0.040
-		var y_lazo: float = lerpf(base_y, 0.208, progreso_jalon_pb) if (lazada_en_ganchillo and lazos_en_ganchillo == 2) else base_y
-		var alto_o: float = lerpf(0.021, 0.011, progreso_jalon_pb) if (lazada_en_ganchillo and lazos_en_ganchillo == 2) else 0.021
-		var ancho_o: float = lerpf(0.015, 0.009, progreso_jalon_pb) if (lazada_en_ganchillo and lazos_en_ganchillo == 2) else 0.015
+		var base_y: float = 0.032 + float(l_idx) * 0.017
+		var y_lazo: float = lerpf(base_y, Y_PUNTA_GANCHO + 0.010, progreso_jalon_pb) if (lazada_en_ganchillo and lazos_en_ganchillo == 2) else base_y
+		var alto_o: float = lerpf(0.0135, 0.0075, progreso_jalon_pb) if (lazada_en_ganchillo and lazos_en_ganchillo == 2) else 0.0135
+		var ancho_o: float = lerpf(0.0095, 0.0055, progreso_jalon_pb) if (lazada_en_ganchillo and lazos_en_ganchillo == 2) else 0.0095
 		var tope_gancho: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, y_lazo, 0.0)))
-		var centro_o: Vector3 = tope_gancho + Vector3(0.0, -(alto_o - 0.008), 0.0)
+		var centro_o: Vector3 = tope_gancho + Vector3(0.0, -(alto_o - 0.003), 0.0)
 		centros_orificios.append(centro_o)
 		if l_idx == 0:
 			pos_fondo_lazo0 = centro_o + Vector3(0.0, -alto_o, 0.0)
@@ -1235,13 +1432,18 @@ func _reconstruir_punto_bajo() -> void:
 		for i in range(15):
 			var ang_l: float = float(i) / 14.0 * TAU
 			aro_lazo.append(centro_o + ancho_lazo * (cos(ang_l) * ancho_o) + Vector3(0.0, sin(ang_l) * alto_o, 0.0))
-		tramos_extra.append(aro_lazo)
+		if l_idx == 0:
+			puntos = aro_lazo
+		else:
+			tramos_extra.append(aro_lazo)
 
-	# Conexión dinámica de la cadena hacia el fondo del primer orificio en el gancho.
-	var ancla_tejido: Vector3 = eslabones[2] + Vector3(0.026, 0.008, 0.0)
+	# Conexión corta y limpia de la cadena hacia el primer lazo (evita varillas largas cruzando toda la mesa).
+	var ancla_tejido: Vector3 = eslabones[2] + Vector3(0.014, 0.004, 0.0)
 	if cantidad_puntos_bajos > 0:
-		ancla_tejido = eslabones[indices_hechos[cantidad_puntos_bajos - 1]] + Vector3(0.0, 0.056, 0.0)
-	tramos_extra.append([ancla_tejido, ancla_tejido.lerp(pos_fondo_lazo0, 0.5), pos_fondo_lazo0])
+		ancla_tejido = eslabones[indices_hechos[cantidad_puntos_bajos - 1]] + Vector3(0.0, 0.024, 0.0)
+	if ancla_tejido.distance_to(pos_fondo_lazo0) <= 0.14:
+		var curva_conex: Vector3 = ancla_tejido.lerp(pos_fondo_lazo0, 0.5) + Vector3(0.0, -0.008, 0.0)
+		tramos_extra.append([ancla_tejido, curva_conex, pos_fondo_lazo0])
 
 	if gancho_en_eslabon_pb and lazada_en_ganchillo and lazos_en_ganchillo == 1:
 		var esl_actual: Vector3 = eslabones[idx_objetivo]
@@ -1272,6 +1474,9 @@ func cambiar_color_lana(nuevo_color: Color) -> void:
 	color_punta_cerca = nuevo_color.lightened(0.32)
 	if material_hilo:
 		material_hilo.albedo_color = color_hilo
+	if material_hebra_activa:
+		material_hebra_activa.albedo_color = color_hilo.lightened(0.32)
+		material_hebra_activa.emission = color_hilo.lightened(0.25) * 0.16
 	if material_base_pb:
 		material_base_pb.albedo_color = nuevo_color.darkened(0.22)
 	if material_punta:
@@ -1378,6 +1583,15 @@ func _actualizar_malla() -> void:
 	if nueva_malla:
 		malla_hilo.mesh = nueva_malla
 
+	if malla_hebra_activa:
+		if tramos_hebra_activa.is_empty():
+			malla_hebra_activa.visible = false
+			malla_hebra_activa.mesh = null
+		else:
+			var malla_act: Mesh = _construir_malla_desde_tramos(tramos_hebra_activa, grosor * 1.08)
+			malla_hebra_activa.visible = malla_act != null
+			malla_hebra_activa.mesh = malla_act
+
 	var en_punto_bajo: bool = (estado_hilo == EstadoHilo.PUNTO_BAJO)
 	if malla_base_pb:
 		malla_base_pb.visible = en_punto_bajo
@@ -1406,13 +1620,15 @@ func _actualizar_malla() -> void:
 
 	if punta_visual:
 		if estado_hilo in [EstadoHilo.CADENETA, EstadoHilo.PUNTO_BAJO]:
+			punta_visual.visible = not tiene_dedos_izq
 			punta_visual.position = _obtener_punto_hebra_cadeneta_local()
 		else:
 			punta_visual.position = puntos[puntos.size() - 1]
 
 
-func _emitir_vertice_tubo(superficie: SurfaceTool, pos: Vector3, norm: Vector3) -> void:
+func _emitir_vertice_tubo(superficie: SurfaceTool, pos: Vector3, norm: Vector3, uv: Vector2) -> void:
 	superficie.set_normal(norm)
+	superficie.set_uv(uv)
 	superficie.add_vertex(pos)
 
 
@@ -1430,9 +1646,12 @@ func _agregar_tramo_a_superficie(superficie: SurfaceTool, tramo: Array, radio: f
 	const SEGMENTOS: int = 6
 	var anillos: Array = []
 	var anterior_normal := Vector3.RIGHT
+	var dist_acum: float = 0.0
 
 	for i in range(limpios.size()):
 		var pos: Vector3 = limpios[i]
+		if i > 0:
+			dist_acum += pos.distance_to(limpios[i - 1])
 		var tangente: Vector3
 		if i == 0:
 			tangente = limpios[1] - pos
@@ -1454,11 +1673,13 @@ func _agregar_tramo_a_superficie(superficie: SurfaceTool, tramo: Array, radio: f
 		anterior_normal = normal
 
 		var binormal: Vector3 = tangente.cross(normal).normalized()
+		var v_coord: float = dist_acum * 18.0
 		var anillo: Array = []
 		for j in range(SEGMENTOS + 1):
-			var ang: float = float(j) / float(SEGMENTOS) * TAU
+			var u_coord: float = float(j) / float(SEGMENTOS)
+			var ang: float = u_coord * TAU
 			var dir: Vector3 = normal * cos(ang) + binormal * sin(ang)
-			anillo.append([pos + dir * radio, dir])
+			anillo.append([pos + dir * radio, dir, Vector2(u_coord, v_coord)])
 		anillos.append(anillo)
 
 	for i in range(anillos.size() - 1):
@@ -1470,18 +1691,18 @@ func _agregar_tramo_a_superficie(superficie: SurfaceTool, tramo: Array, radio: f
 			var c: Array = r1[j + 1]
 			var d: Array = r1[j]
 
-			_emitir_vertice_tubo(superficie, a[0], a[1])
-			_emitir_vertice_tubo(superficie, d[0], d[1])
-			_emitir_vertice_tubo(superficie, c[0], c[1])
+			_emitir_vertice_tubo(superficie, a[0], a[1], a[2])
+			_emitir_vertice_tubo(superficie, d[0], d[1], d[2])
+			_emitir_vertice_tubo(superficie, c[0], c[1], c[2])
 
-			_emitir_vertice_tubo(superficie, a[0], a[1])
-			_emitir_vertice_tubo(superficie, c[0], c[1])
-			_emitir_vertice_tubo(superficie, b[0], b[1])
+			_emitir_vertice_tubo(superficie, a[0], a[1], a[2])
+			_emitir_vertice_tubo(superficie, c[0], c[1], c[2])
+			_emitir_vertice_tubo(superficie, b[0], b[1], b[2])
 	return true
 
 
 func _suavizar_tramo(tramo: Array) -> Array:
-	if tramo.size() < 4 or tramo.size() >= 11:
+	if tramo.size() < 3 or tramo.size() >= 15:
 		return tramo
 
 	var resultado: Array = []

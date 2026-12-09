@@ -65,39 +65,40 @@ static func aplicar_apariencia_ganchillo(ganchillo: MeshInstance3D) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	var color_mango := Color(0.58, 0.37, 0.25, 1.0)
-	var color_virola := Color(0.78, 0.68, 0.45, 1.0)
-	var color_metal := Color(0.84, 0.87, 0.91, 1.0)
+	# Ganchillo ergonómico a escala real (~15.5 cm): mango siliconado verde pastel + vástago metálico fino.
+	var color_mango := Color(0.56, 0.78, 0.44, 1.0)
+	var color_virola := Color(0.76, 0.86, 0.66, 1.0)
+	var color_metal := Color(0.86, 0.89, 0.93, 1.0)
 
-	# 1. Mango ergonómico (y: -0.225 a -0.025) con base redondeada y zona anatómica.
+	# 1. Mango ergonómico (y: -0.085 a +0.008) con zona plana anatómica para el pulgar.
 	var perfil_mango: Array = [
-		[Vector3(0.0, -0.225, 0.0), 0.002, color_mango],
-		[Vector3(0.0, -0.220, 0.0), 0.011, color_mango],
-		[Vector3(0.0, -0.195, 0.0), 0.015, color_mango],
-		[Vector3(0.0, -0.125, 0.0), 0.016, color_mango],
-		[Vector3(0.0, -0.065, 0.0), 0.013, color_mango],
-		[Vector3(0.0, -0.035, 0.0), 0.011, color_virola],
-		[Vector3(0.0, -0.020, 0.0), 0.009, color_virola],
+		[Vector3(0.0, -0.085, 0.0), 0.0018, color_mango],
+		[Vector3(0.0, -0.081, 0.0), 0.0052, color_mango],
+		[Vector3(0.0, -0.062, 0.0), 0.0062, color_mango],
+		[Vector3(0.0, -0.032, 0.0), 0.0064, color_mango],
+		[Vector3(0.0, -0.010, 0.0), 0.0052, color_mango],
+		[Vector3(0.0, 0.002, 0.0), 0.0044, color_virola],
+		[Vector3(0.0, 0.008, 0.0), 0.0036, color_virola],
 	]
 	_agregar_tubo_curvo(st, perfil_mango, 16)
 
-	# 2. Vástago metálico (y: -0.020 a +0.168)
+	# 2. Vástago metálico fino (y: +0.008 a +0.052)
 	var perfil_vastago: Array = [
-		[Vector3(0.0, -0.020, 0.0), 0.0085, color_metal],
-		[Vector3(0.0, 0.070, 0.0), 0.0078, color_metal],
-		[Vector3(0.0, 0.165, 0.0), 0.0075, color_metal],
+		[Vector3(0.0, 0.008, 0.0), 0.0027, color_metal],
+		[Vector3(0.0, 0.030, 0.0), 0.0025, color_metal],
+		[Vector3(0.0, 0.052, 0.0), 0.0024, color_metal],
 	]
 	_agregar_tubo_curvo(st, perfil_vastago, 14)
 
-	# 3. Garganta y punta curva del ganchillo (y: +0.165 a +0.225)
+	# 3. Garganta y punta curva delicada del ganchillo (y: +0.052 a +0.070)
 	var perfil_cabeza: Array = [
-		[Vector3(0.0, 0.165, 0.0), 0.0075, color_metal],
-		[Vector3(0.0, 0.182, 0.002), 0.0052, color_metal],
-		[Vector3(0.0, 0.198, 0.006), 0.0068, color_metal],
-		[Vector3(0.0, 0.214, 0.002), 0.0072, color_metal],
-		[Vector3(0.0, 0.224, -0.008), 0.0055, color_metal],
-		[Vector3(0.0, 0.218, -0.018), 0.0038, color_metal],
-		[Vector3(0.0, 0.206, -0.020), 0.0022, color_metal],
+		[Vector3(0.0, 0.052, 0.0), 0.0024, color_metal],
+		[Vector3(0.0, 0.057, 0.0008), 0.0018, color_metal],
+		[Vector3(0.0, 0.062, 0.0020), 0.0023, color_metal],
+		[Vector3(0.0, 0.067, 0.0005), 0.0023, color_metal],
+		[Vector3(0.0, 0.070, -0.0028), 0.0018, color_metal],
+		[Vector3(0.0, 0.068, -0.0060), 0.0013, color_metal],
+		[Vector3(0.0, 0.064, -0.0066), 0.0008, color_metal],
 	]
 	_agregar_tubo_curvo(st, perfil_cabeza, 12)
 
@@ -112,10 +113,14 @@ static func aplicar_apariencia_ganchillo(ganchillo: MeshInstance3D) -> void:
 	mat.albedo_texture = texturas["albedo"]
 	mat.normal_enabled = true
 	mat.normal_texture = texturas["normal"]
-	mat.normal_scale = 0.6
-	mat.metallic = 0.35
-	mat.roughness = 0.35
+	mat.normal_scale = 0.5
+	mat.metallic = 0.30
+	mat.roughness = 0.38
 	ganchillo.material_override = mat
+
+
+static func crear_textura_hebra() -> Dictionary:
+	return _crear_textura_lana(128)
 
 
 static func _agregar_tubo_curvo(st: SurfaceTool, perfil: Array, segmentos: int) -> void:
@@ -316,6 +321,7 @@ static func crear_pieza_recompensa(color_lana: Color) -> Node3D:
 	var etiqueta := Label3D.new()
 	etiqueta.text = "¡Tu 1.ª pieza tejida! ★"
 	etiqueta.position = Vector3(0.0, 0.095, 0.0)
+	etiqueta.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	etiqueta.font_size = 24
 	etiqueta.pixel_size = 0.0014
 	etiqueta.modulate = Color(1.0, 0.94, 0.72, 1.0)

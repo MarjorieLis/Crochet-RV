@@ -55,29 +55,31 @@ var xr_interface: XRInterface
 @onready var hilo_xr: Node3D = $EstacionCrochet/HiloXR
 @onready var mensaje: Label3D = $EstacionCrochet/MensajeDeteccion
 
-const DISTANCIA_DETECCION_OVILLO: float = 0.35
-const DISTANCIA_DETECCION_GANCHILLO: float = 0.16
-const DISTANCIA_DETECCION_HILO: float = 0.18
-const SEMI_LONGITUD_GANCHILLO: float = 0.225
+const DISTANCIA_DETECCION_OVILLO: float = 0.32
+const DISTANCIA_DETECCION_GANCHILLO: float = 0.14
+const DISTANCIA_DETECCION_HILO: float = 0.14
+const SEMI_LONGITUD_GANCHILLO: float = 0.082
+const Y_PUNTA_GANCHILLO: float = 0.064
 
-const UMBRAL_PINZA_CERRAR: float = 0.055
-const UMBRAL_PINZA_ABRIR: float = 0.085
-const UMBRAL_PINZA_CERRAR_GANCHILLO: float = 0.055
-const UMBRAL_PINZA_ABRIR_GANCHILLO: float = 0.115
-const TIEMPO_GRACIA_AGARRE: float = 0.22
-const TIEMPO_GRACIA_GANCHILLO: float = 0.48
+const UMBRAL_PINZA_CERRAR: float = 0.045
+const UMBRAL_PINZA_ABRIR: float = 0.068
+const UMBRAL_PINZA_CERRAR_GANCHILLO: float = 0.048
+const UMBRAL_PINZA_ABRIR_GANCHILLO: float = 0.078
+const TIEMPO_GRACIA_AGARRE: float = 0.15
+const TIEMPO_GRACIA_GANCHILLO: float = 0.20
+const COOLDOWN_SOLTAR: float = 0.45
 
 const ANCHO_BARRA_PROGRESO: float = 0.78
-const LONGITUD_ESTIRADO_REQUERIDA: float = 0.34
-const RECORRIDO_TIRON_AJUSTE: float = 0.15
+const LONGITUD_ESTIRADO_REQUERIDA: float = 0.30
+const RECORRIDO_TIRON_AJUSTE: float = 0.12
 const TOTAL_ESLABONES_CADENETA: int = 3
 const TOTAL_PUNTOS_BAJOS: int = 2
-const DISTANCIA_JALON_CADENETA: float = 0.105
-const ANGULO_LAZADA_CADENETA: float = 2.20
-const COOLDOWN_PASO_CROCHET: float = 2.2
+const DISTANCIA_JALON_CADENETA: float = 0.090
+const ANGULO_LAZADA_CADENETA: float = 1.55
+const COOLDOWN_PASO_CROCHET: float = 1.25
 const DURACION_CICLO_DEMO: float = 12.0
 const DURACION_CICLO_DEMO_PB: float = 22.0
-const DURACION_POSTURA_ESTABLE: float = 1.6
+const DURACION_POSTURA_ESTABLE: float = 1.35
 const PAUSA_TRANSICION_CADENETA: float = 4.5
 const COOLDOWN_BOTONES: float = 0.85
 
@@ -107,6 +109,8 @@ var pos_inicio_jalon_pb: Vector3 = Vector3.ZERO
 var pos_ancla_lazada: Vector3 = Vector3.ZERO
 var angulo_lazada_cadeneta: float = 0.0
 var vec_lazada_anterior: Vector3 = Vector3.ZERO
+var recorrido_zona_lazada: float = 0.0
+var pos_lazada_zona_prev: Vector3 = Vector3.ZERO
 var dist_tiron_base: float = -1.0
 var tiempo_anim: float = 0.0
 var tiempo_demo: float = 0.0
@@ -129,6 +133,7 @@ var tiempo_celebracion: float = 0.0
 var enhebrado_menique_ok: bool = false
 var enhebrado_anular_ok: bool = false
 var enhebrado_indice_ok: bool = false
+var altura_enganche_izq: float = -1.0
 var voz_es_id: String = ""
 var ultimo_texto_hablado: String = ""
 var tiempo_anim_ovillin: float = 0.0
@@ -152,6 +157,9 @@ var boton_continuar_xr: MeshInstance3D
 var barra_relleno: MeshInstance3D
 var aro_guia: MeshInstance3D
 var punto_guia_animado: MeshInstance3D
+var trayectoria_nodos: Array[MeshInstance3D] = []
+var anillo_guiahilo: Node3D
+var material_anillo_guiahilo: StandardMaterial3D
 var boton_demo_xr: MeshInstance3D
 var etiqueta_demo_xr: Label3D
 var boton_reiniciar_xr: MeshInstance3D
@@ -225,7 +233,7 @@ func _ready() -> void:
 
 	_crear_elementos_ui_3d()
 	_actualizar_ui_paso()
-	_hablar_ovillin("¡Hola! Soy Ovillín. Con tu mano derecha pasa la lana por los dedos de tu mano izquierda.")
+	_hablar_ovillin("¡Hola! Soy Ovillín. Toma el ganchillo con tu mano derecha y acerca el anillo dorado de tu índice izquierdo a la lana.")
 
 
 func _process(delta: float) -> void:
@@ -256,9 +264,13 @@ func _process(delta: float) -> void:
 	elif not mostrando_resumen:
 		if hilo_xr:
 			var tejer_dedos: bool = (
-				leccion_activa in [LeccionActiva.CADENETA, LeccionActiva.PUNTO_BAJO]
-				and mano_izq["disponible"]
+				mano_izq["disponible"]
 				and not _leccion_esta_completada()
+				and (
+					(leccion_activa == LeccionActiva.POSTURA and enhebrado_menique_ok)
+					or (leccion_activa == LeccionActiva.CADENETA and (paso_cadeneta != PasoCadeneta.ENHEBRAR_DEDOS or enhebrado_menique_ok))
+					or leccion_activa == LeccionActiva.PUNTO_BAJO
+				)
 			)
 			if tejer_dedos:
 				hilo_xr.actualizar_mano_izquierda_tejer(
@@ -283,6 +295,7 @@ func _process(delta: float) -> void:
 		_actualizar_celebracion(delta)
 	if pieza_recompensa and pieza_recompensa.visible:
 		pieza_recompensa.rotation.y += delta * 0.55
+	_actualizar_anillo_guiahilo()
 	_actualizar_ovillin(delta)
 
 	_tiempo_ui += delta
@@ -317,6 +330,7 @@ func _crear_estado_mano(
 		"palma": Vector3.ZERO,
 		"disponible": false,
 		"tiempo_sin_pinza": 0.0,
+		"cooldown_soltar": 0.0,
 		"offset_pos": Vector3.ZERO,
 		"offset_transform": Transform3D.IDENTITY,
 	}
@@ -469,7 +483,7 @@ func _crear_elementos_ui_3d() -> void:
 	mat_trans.albedo_color = Color(0.11, 0.14, 0.22, 1.0)
 	mat_trans.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var malla_trans := BoxMesh.new()
-	malla_trans.size = Vector3(0.74, 0.36, 0.016)
+	malla_trans.size = Vector3(0.76, 0.42, 0.016)
 	var fondo_trans := MeshInstance3D.new()
 	fondo_trans.mesh = malla_trans
 	fondo_trans.material_override = mat_trans
@@ -477,7 +491,7 @@ func _crear_elementos_ui_3d() -> void:
 
 	titulo_transicion = Label3D.new()
 	titulo_transicion.text = "¡Etapa completada! ★★★"
-	titulo_transicion.position = Vector3(0.0, 0.140, 0.014)
+	titulo_transicion.position = Vector3(0.0, 0.165, 0.014)
 	titulo_transicion.font_size = 26
 	titulo_transicion.pixel_size = 0.00155
 	titulo_transicion.modulate = Color(1.0, 0.88, 0.38, 1.0)
@@ -486,25 +500,25 @@ func _crear_elementos_ui_3d() -> void:
 
 	texto_transicion = Label3D.new()
 	texto_transicion.text = ""
-	texto_transicion.position = Vector3(0.0, -0.005, 0.014)
+	texto_transicion.position = Vector3(0.0, 0.025, 0.014)
 	texto_transicion.font_size = 20
-	texto_transicion.pixel_size = 0.0014
+	texto_transicion.pixel_size = 0.00138
 	texto_transicion.outline_size = 4
 	texto_transicion.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	texto_transicion.width = 480.0
+	texto_transicion.width = 490.0
 	panel_transicion.add_child(texto_transicion)
 
-	boton_continuar_xr = _crear_boton_3d(panel_transicion, "Continuar →", Vector3(0.0, -0.118, 0.014), Color(0.20, 0.72, 0.48, 1.0), 0.24, 0.064)
+	boton_continuar_xr = _crear_boton_3d(panel_transicion, "Continuar →", Vector3(0.0, -0.145, 0.014), Color(0.20, 0.72, 0.48, 1.0), 0.24, 0.064)
 
-	# Aro guía de alto contraste que ilustra el bucle o eslabón donde pasa el ganchillo.
+	# Aro guía fino y discreto que señala el bucle o la zona de lazada.
 	var mat_aro := StandardMaterial3D.new()
-	mat_aro.albedo_color = Color(0.04, 0.52, 0.98, 0.85)
+	mat_aro.albedo_color = Color(0.08, 0.62, 1.0, 0.78)
 	mat_aro.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat_aro.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
 	var torus_aro := TorusMesh.new()
-	torus_aro.inner_radius = 0.044
-	torus_aro.outer_radius = 0.056
+	torus_aro.inner_radius = 0.024
+	torus_aro.outer_radius = 0.030
 	torus_aro.rings = 24
 	torus_aro.ring_segments = 10
 
@@ -530,6 +544,24 @@ func _crear_elementos_ui_3d() -> void:
 	punto_guia_animado.material_override = mat_punto
 	punto_guia_animado.visible = false
 	estacion.add_child(punto_guia_animado)
+
+	# Cinta direccional 3D (puntos progresivos que muestran el recorrido exacto y se iluminan al avanzar).
+	trayectoria_nodos.clear()
+	for idx_t in range(9):
+		var mat_t := StandardMaterial3D.new()
+		mat_t.albedo_color = Color(0.22, 0.78, 1.0, 0.85)
+		mat_t.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat_t.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var esf_t := SphereMesh.new()
+		var rad_t: float = 0.0085 if idx_t == 8 else 0.0052
+		esf_t.radius = rad_t
+		esf_t.height = rad_t * 2.0
+		var nodo_t := MeshInstance3D.new()
+		nodo_t.mesh = esf_t
+		nodo_t.material_override = mat_t
+		nodo_t.visible = false
+		estacion.add_child(nodo_t)
+		trayectoria_nodos.append(nodo_t)
 
 	# Consola limpia de 3 botones en la esquina delantera derecha de la mesa.
 	var panel_botones := Node3D.new()
@@ -628,9 +660,85 @@ func _crear_elementos_ui_3d() -> void:
 	aro_enhebrado_2 = _crear_aro_enhebrado(Color(1.0, 0.80, 0.25, 0.88))
 	aro_enhebrado_3 = _crear_aro_enhebrado(Color(0.28, 0.92, 0.86, 0.88))
 
+	_crear_anillo_guiahilo()
 	_crear_mascota_ovillin()
 	_crear_bandeja_recompensas()
 	_crear_celebracion()
+
+
+func _crear_anillo_guiahilo() -> void:
+	anillo_guiahilo = Node3D.new()
+	anillo_guiahilo.visible = false
+	estacion.add_child(anillo_guiahilo)
+
+	material_anillo_guiahilo = StandardMaterial3D.new()
+	material_anillo_guiahilo.albedo_color = Color(0.98, 0.80, 0.24, 1.0)
+	material_anillo_guiahilo.metallic = 0.72
+	material_anillo_guiahilo.roughness = 0.28
+	material_anillo_guiahilo.emission_enabled = true
+	material_anillo_guiahilo.emission = Color(0.65, 0.48, 0.10, 1.0) * 0.35
+
+	# Aro que rodea POR FUERA el dedo índice izquierdo sin hundirse en la piel.
+	var banda := MeshInstance3D.new()
+	var tor_b := TorusMesh.new()
+	tor_b.inner_radius = 0.0115
+	tor_b.outer_radius = 0.0148
+	tor_b.rings = 22
+	tor_b.ring_segments = 8
+	banda.mesh = tor_b
+	banda.material_override = material_anillo_guiahilo
+	banda.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+	anillo_guiahilo.add_child(banda)
+
+	# Pequeño ojal superior por donde corre visiblemente la hebra de lana.
+	var ojal := MeshInstance3D.new()
+	var tor_o := TorusMesh.new()
+	tor_o.inner_radius = 0.0048
+	tor_o.outer_radius = 0.0072
+	tor_o.rings = 16
+	tor_o.ring_segments = 8
+	ojal.mesh = tor_o
+	ojal.material_override = material_anillo_guiahilo
+	ojal.position = Vector3(0.0, 0.018, 0.0)
+	ojal.rotation = Vector3(0.0, 0.0, PI * 0.5)
+	anillo_guiahilo.add_child(ojal)
+
+
+func _actualizar_anillo_guiahilo() -> void:
+	if anillo_guiahilo == null:
+		return
+	var mostrar: bool = (
+		not modo_demo
+		and not mostrando_resumen
+		and not mostrando_transicion
+		and mano_izq.get("disponible", false)
+		and leccion_activa in [LeccionActiva.POSTURA, LeccionActiva.CADENETA, LeccionActiva.PUNTO_BAJO]
+		and not _leccion_esta_completada()
+	)
+	anillo_guiahilo.visible = mostrar
+	if not mostrar:
+		return
+
+	var pos_ind: Vector3 = mano_izq.get("punta_indice", Vector3.ZERO)
+	var eje_ind: Vector3 = mano_izq.get("eje_indice", Vector3.FORWARD).normalized()
+	anillo_guiahilo.global_position = pos_ind - eje_ind * 0.018
+	var ref_up: Vector3 = Vector3.UP if absf(eje_ind.dot(Vector3.UP)) < 0.92 else Vector3.RIGHT
+	var eje_x: Vector3 = ref_up.cross(eje_ind).normalized()
+	var eje_y: Vector3 = eje_ind.cross(eje_x).normalized()
+	anillo_guiahilo.global_transform.basis = Basis(eje_x, eje_y, eje_ind)
+
+	if material_anillo_guiahilo:
+		var enganchado: bool = (
+			leccion_activa == LeccionActiva.PUNTO_BAJO
+			or (leccion_activa == LeccionActiva.CADENETA and (paso_cadeneta != PasoCadeneta.ENHEBRAR_DEDOS or enhebrado_menique_ok))
+			or (leccion_activa == LeccionActiva.POSTURA and enhebrado_menique_ok)
+		)
+		if enganchado:
+			material_anillo_guiahilo.albedo_color = Color(0.28, 0.88, 0.58, 1.0)
+			material_anillo_guiahilo.emission = Color(0.14, 0.45, 0.25, 1.0) * 0.35
+		else:
+			material_anillo_guiahilo.albedo_color = Color(0.98, 0.80, 0.24, 1.0)
+			material_anillo_guiahilo.emission = Color(0.75, 0.55, 0.12, 1.0) * (0.45 + sin(tiempo_anim * 5.0) * 0.25)
 
 
 func _crear_aro_enhebrado(color: Color) -> MeshInstance3D:
@@ -855,7 +963,7 @@ func _crear_trofeo_crochet(clave: String, color: Color) -> Node3D:
 			# Mini ganchillo ergonómico inclinado.
 			var mini_g := MeshInstance3D.new()
 			MaterialesVisualesXR.aplicar_apariencia_ganchillo(mini_g)
-			mini_g.scale = Vector3(0.18, 0.18, 0.18)
+			mini_g.scale = Vector3(0.42, 0.42, 0.42)
 			mini_g.rotation = Vector3(0.15, 0.0, -0.55)
 			mini_g.position = Vector3(0.0, 0.008, 0.0)
 			raiz.add_child(mini_g)
@@ -1208,13 +1316,16 @@ func _actualizar_mano(mano: Dictionary, otra_mano: Dictionary, delta: float) -> 
 		mano["cerca_de"] = ""
 		return
 
+	if mano["cooldown_soltar"] > 0.0:
+		mano["cooldown_soltar"] = maxf(0.0, mano["cooldown_soltar"] - delta)
+
 	if mano["agarrando"] != "":
 		var umbral_abrir: float = (
 			UMBRAL_PINZA_ABRIR_GANCHILLO
 			if mano["agarrando"] == "ganchillo"
 			else UMBRAL_PINZA_ABRIR
 		)
-		var mantiene_agarre_ganchillo: bool = mano["agarrando"] == "ganchillo" and agarre_palma
+		var mantiene_agarre_ganchillo: bool = mano["agarrando"] == "ganchillo" and agarre_palma and distancia_pinza < 0.095
 		var debe_soltar: bool = (not pinza_disponible or distancia_pinza >= umbral_abrir) and not mantiene_agarre_ganchillo
 		if debe_soltar:
 			var gracia: float = TIEMPO_GRACIA_GANCHILLO if mano["agarrando"] == "ganchillo" else TIEMPO_GRACIA_AGARRE
@@ -1229,6 +1340,9 @@ func _actualizar_mano(mano: Dictionary, otra_mano: Dictionary, delta: float) -> 
 		return
 
 	mano["tiempo_sin_pinza"] = 0.0
+	if mano["cooldown_soltar"] > 0.0:
+		mano["cerca_de"] = ""
+		return
 	var objetivo: String = _detectar_objetivo_cercano(mano, otra_mano, punto_pinza)
 	if objetivo != mano["cerca_de"]:
 		mano["cerca_de"] = objetivo
@@ -1307,10 +1421,10 @@ func _actualizar_pose_ganchillo_lapiz(mano: Dictionary, punto_pinza: Vector3, ba
 	var eje_x: Vector3 = ref_arriba.cross(eje_y).normalized()
 	var eje_z: Vector3 = eje_y.cross(eje_x).normalized()
 
-	var pos_gancho: Vector3 = punto_pinza + eje_y * 0.038
+	var pos_gancho: Vector3 = punto_pinza + eje_y * 0.012
 	var tf_objetivo := Transform3D(Basis(eje_x, eje_y, eje_z), pos_gancho)
 	if mano["agarrando"] == "ganchillo":
-		ganchillo.global_transform = ganchillo.global_transform.interpolate_with(tf_objetivo, 0.38)
+		ganchillo.global_transform = ganchillo.global_transform.interpolate_with(tf_objetivo, 0.42)
 	else:
 		ganchillo.global_transform = tf_objetivo
 
@@ -1319,6 +1433,7 @@ func _soltar_de_mano(mano: Dictionary) -> void:
 	var objeto: String = mano["agarrando"]
 	mano["agarrando"] = ""
 	mano["tiempo_sin_pinza"] = 0.0
+	mano["cooldown_soltar"] = COOLDOWN_SOLTAR
 	if objeto == "hilo" and hilo_xr:
 		hilo_xr.soltar_punta()
 
@@ -1331,10 +1446,10 @@ func _soltar_objeto_si_agarrado(nombre: String) -> void:
 
 func _evaluar_botones_3d() -> void:
 	if mostrando_transicion and boton_continuar_xr:
-		var hover_cont: bool = _mano_cerca_de(boton_continuar_xr, 0.11)
+		var hover_cont: bool = _mano_cerca_de(boton_continuar_xr, 0.12, true)
 		var esc_cont: float = 0.94 if cooldown_boton > 0.0 else (1.08 if hover_cont else 1.0)
 		boton_continuar_xr.scale = Vector3(esc_cont, esc_cont, esc_cont)
-		if cooldown_boton <= 0.0 and _mano_cerca_de(boton_continuar_xr, 0.085):
+		if cooldown_boton <= 0.0 and _mano_cerca_de(boton_continuar_xr, 0.095, true):
 			_registrar_toque_boton()
 			_confirmar_transicion_nivel()
 		return
@@ -1406,6 +1521,8 @@ func _reiniciar_todo() -> void:
 	mostrando_transicion = false
 	if panel_transicion:
 		panel_transicion.visible = false
+	if ovillin_raiz:
+		ovillin_raiz.visible = true
 	if progreso_xr:
 		progreso_xr.reiniciar_niveles_activos()
 	if pieza_recompensa:
@@ -1421,17 +1538,21 @@ func _reiniciar_todo() -> void:
 
 
 func _mostrar_transicion_nivel(siguiente: LeccionActiva, estrellas: int, logrado: String, siguiente_desc: String) -> void:
+	_soltar_objeto_si_agarrado("hilo")
+	_soltar_objeto_si_agarrado("ganchillo")
 	mostrando_transicion = true
 	siguiente_leccion_transicion = siguiente
 	estrellas_ultima_etapa = estrellas
 	tiempo_auto_continuar = 32.0
+	if ovillin_raiz:
+		ovillin_raiz.visible = false
 	if panel_transicion:
 		panel_transicion.visible = true
 	if titulo_transicion:
 		var est_txt: String = "★".repeat(estrellas) + "☆".repeat(maxi(0, 3 - estrellas))
 		titulo_transicion.text = "¡Etapa completada!  %s" % est_txt
 	if texto_transicion:
-		texto_transicion.text = "Aprendiste: %s\nSiguiente: %s\n(Lee con calma o toca Continuar →)" % [logrado, siguiente_desc]
+		texto_transicion.text = "Aprendiste: %s\nSiguiente: %s\n(Toca Continuar →)" % [logrado, siguiente_desc]
 	_hablar_ovillin("¡Muy bien! Ganaste una recompensa. Cuando termines de leer, toca Continuar.")
 
 
@@ -1439,6 +1560,8 @@ func _confirmar_transicion_nivel() -> void:
 	mostrando_transicion = false
 	if panel_transicion:
 		panel_transicion.visible = false
+	if ovillin_raiz:
+		ovillin_raiz.visible = true
 	match siguiente_leccion_transicion:
 		LeccionActiva.NUDO_DESLIZADO:
 			_continuar_a_nudo()
@@ -1533,6 +1656,7 @@ func _alternar_modo_demo() -> void:
 		aro_guia.visible = false
 	if punto_guia_animado:
 		punto_guia_animado.visible = false
+	_ocultar_trayectoria_guia()
 	_actualizar_ui_paso()
 
 
@@ -1558,13 +1682,13 @@ func _actualizar_modo_demo(delta: float) -> void:
 		barra_relleno.position.x = -ANCHO_BARRA_PROGRESO * (1.0 - barra_relleno.scale.x) * 0.5
 
 
-func _mano_cerca_de(boton: MeshInstance3D, radio: float) -> bool:
+func _mano_cerca_de(boton: MeshInstance3D, radio: float, permitir_con_objeto: bool = false) -> bool:
 	if boton == null or not boton.visible:
 		return false
 
 	for mano in [mano_izq, mano_der]:
 		var seg: XRNode3D = mano["seguimiento"]
-		if seg and seg.visible and mano["agarrando"] == "":
+		if seg and seg.visible and (permitir_con_objeto or mano["agarrando"] == ""):
 			if mano["punta_indice"].distance_to(boton.global_position) <= radio:
 				return true
 			if mano["ultimo_punto"].distance_to(boton.global_position) <= radio:
@@ -1579,7 +1703,7 @@ func _evaluar_paso_leccion(delta: float) -> void:
 	if cooldown_paso_crochet > 0.0:
 		cooldown_paso_crochet = maxf(0.0, cooldown_paso_crochet - delta)
 
-	var punta_ganchillo: Vector3 = ganchillo.to_global(Vector3(0.0, 0.205, 0.0))
+	var punta_ganchillo: Vector3 = ganchillo.to_global(Vector3(0.0, Y_PUNTA_GANCHILLO, 0.0))
 
 	if leccion_activa == LeccionActiva.POSTURA:
 		_evaluar_paso_postura(delta)
@@ -1594,21 +1718,25 @@ func _evaluar_paso_leccion(delta: float) -> void:
 		return
 
 	var gancho_ok_nudo: bool = mano_der["agarrando"] == "ganchillo"
+	var hilo_en_mano: bool = mano_der["agarrando"] == "hilo" or mano_izq["agarrando"] == "hilo"
 	match paso_actual:
 		PasoLeccion.ESTIRAR_HILO:
-			var cerca_indice: bool = mano_izq["disponible"] and hilo_xr.obtener_punta_global().distance_to(mano_izq["indice_medio"]) <= 0.14
-			if cerca_indice or hilo_xr.obtener_longitud_extendida() >= LONGITUD_ESTIRADO_REQUERIDA:
+			var cerca_indice: bool = hilo_en_mano and mano_izq["disponible"] and hilo_xr.obtener_punta_global().distance_to(mano_izq["indice_medio"]) <= 0.11
+			if cerca_indice or (hilo_en_mano and hilo_xr.obtener_longitud_extendida() >= LONGITUD_ESTIRADO_REQUERIDA):
 				_limpiar_correccion()
 				if progreso_xr:
 					progreso_xr.registrar_paso_completado("nudo", "acercar_indice")
 				hilo_xr.iniciar_trazo_lazo()
 				paso_actual = PasoLeccion.FORMAR_LAZO
+				cooldown_paso_crochet = 0.55
 				if sonido_xr:
 					sonido_xr.reproducir_paso()
 				_actualizar_ui_paso()
 
 		PasoLeccion.FORMAR_LAZO:
-			if mano_izq["disponible"]:
+			if cooldown_paso_crochet > 0.0:
+				return
+			if hilo_en_mano and mano_izq["disponible"]:
 				hilo_xr.evaluar_enrollado_en_dedo(
 					mano_izq["indice_medio"],
 					mano_izq["eje_indice"],
@@ -1620,6 +1748,7 @@ func _evaluar_paso_leccion(delta: float) -> void:
 					progreso_xr.registrar_paso_completado("nudo", "enrollar_dedo")
 				_soltar_objeto_si_agarrado("hilo")
 				paso_actual = PasoLeccion.METER_GANCHILLO
+				cooldown_paso_crochet = 0.65
 				if sonido_xr:
 					sonido_xr.reproducir_paso()
 				_actualizar_ui_paso()
@@ -1627,37 +1756,43 @@ func _evaluar_paso_leccion(delta: float) -> void:
 		PasoLeccion.METER_GANCHILLO:
 			if mano_izq["disponible"]:
 				hilo_xr.actualizar_dedo_nudo(mano_izq["indice_medio"], mano_izq["eje_indice"])
-			if not gancho_ok_nudo and mano_der["ultimo_punto"].distance_to(hilo_xr.obtener_centro_lazo_global()) <= 0.14:
-				_disparar_correccion("sin_ganchillo", "Toma primero el ganchillo tipo lápiz con tu mano derecha")
-			elif hilo_xr.punto_dentro_de_lazo(punta_ganchillo):
+			if cooldown_paso_crochet > 0.0:
+				return
+			if gancho_ok_nudo and hilo_xr.punto_dentro_de_lazo(punta_ganchillo):
 				_limpiar_correccion()
 				if progreso_xr:
 					progreso_xr.registrar_paso_completado("nudo", "meter_ganchillo")
 				paso_actual = PasoLeccion.ENGANCHAR_HEBRA
+				cooldown_paso_crochet = 0.55
 				if sonido_xr:
 					sonido_xr.reproducir_paso()
 				_actualizar_ui_paso()
 
 		PasoLeccion.ENGANCHAR_HEBRA:
+			if cooldown_paso_crochet > 0.0 or not gancho_ok_nudo:
+				return
 			var dist_hebra: float = punta_ganchillo.distance_to(hilo_xr.obtener_punto_hebra_trabajo_global())
 			var dist_cola: float = punta_ganchillo.distance_to(hilo_xr.obtener_punta_global())
-			if dist_hebra <= 0.10 or dist_cola <= 0.10:
+			if dist_hebra <= 0.080 or dist_cola <= 0.080:
 				_limpiar_correccion()
 				if progreso_xr:
 					progreso_xr.registrar_paso_completado("nudo", "enganchar_hebra")
 				hilo_xr.enganchar_con_ganchillo(ganchillo)
 				_soltar_objeto_si_agarrado("hilo")
 				paso_actual = PasoLeccion.SACAR_LAZADA
+				cooldown_paso_crochet = 0.45
 				if sonido_xr:
 					sonido_xr.reproducir_paso()
 				_actualizar_ui_paso()
 
 		PasoLeccion.SACAR_LAZADA:
+			if cooldown_paso_crochet > 0.0:
+				return
 			if not gancho_ok_nudo:
 				_disparar_correccion("sin_ganchillo", "No sueltes el ganchillo mientras sacas la lazada")
 				return
 			var dist_salida: float = punta_ganchillo.distance_to(hilo_xr.obtener_centro_lazo_global())
-			var umbral_salida: float = maxf(hilo_xr.obtener_radio_lazo() + 0.045, 0.115)
+			var umbral_salida: float = maxf(hilo_xr.obtener_radio_lazo() + 0.045, 0.105)
 			hilo_xr.actualizar_salida_nudo(dist_salida / umbral_salida)
 			if dist_salida >= umbral_salida:
 				_limpiar_correccion()
@@ -1698,94 +1833,76 @@ func _evaluar_paso_leccion(delta: float) -> void:
 					_continuar_a_cadeneta()
 
 
+func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
+	if aro_enhebrado_1:
+		aro_enhebrado_1.visible = false
+	if aro_enhebrado_2:
+		aro_enhebrado_2.visible = false
+	if aro_enhebrado_3:
+		aro_enhebrado_3.visible = false
+
+	var gancho_ok: bool = mano_der["agarrando"] == "ganchillo"
+	if not (gancho_ok and mano_izq["disponible"]):
+		tiempo_postura_estable = maxf(0.0, tiempo_postura_estable - delta)
+		return false
+
+	var p_ind: Vector3 = mano_izq.get("punta_indice", Vector3.ZERO)
+	var p_pal: Vector3 = mano_izq.get("palma", Vector3.ZERO)
+	var ancla_ovillo: Vector3 = ovillo.global_position
+	var p_extremo: Vector3 = (
+		hilo_xr.obtener_punta_global()
+		if leccion_activa == LeccionActiva.POSTURA
+		else hilo_xr.obtener_segmento_hebra_cadeneta_global()[1]
+	)
+
+	# Paso A: acercar el anillo dorado del índice izquierdo a la hebra tendida.
+	if not enhebrado_menique_ok:
+		var punto_cercano_ind: Vector3 = Geometry3D.get_closest_point_to_segment(p_ind, ancla_ovillo, p_extremo)
+		var punto_cercano_pal: Vector3 = Geometry3D.get_closest_point_to_segment(p_pal, ancla_ovillo, p_extremo)
+		if p_ind.distance_to(punto_cercano_ind) <= 0.115 or p_pal.distance_to(punto_cercano_pal) <= 0.115:
+			enhebrado_menique_ok = true
+			enhebrado_anular_ok = true
+			altura_enganche_izq = p_ind.y
+			if sonido_xr:
+				sonido_xr.reproducir_clic()
+			_actualizar_ui_paso()
+		return false
+
+	if leccion_activa == LeccionActiva.POSTURA:
+		hilo_xr.actualizar_guia_enhebrado(false, false, true, Vector3.ZERO, Vector3.ZERO, p_ind, p_pal)
+
+	# Paso B: levantar el dedo índice izquierdo para tensar la hebra.
+	var subio_indice: bool = (altura_enganche_izq > 0.0 and p_ind.y >= altura_enganche_izq + 0.040) or p_ind.y >= 0.90
+	var tension_lista: bool = true if leccion_activa == LeccionActiva.POSTURA else hilo_xr.tension_cadeneta_activa()
+	if subio_indice and tension_lista:
+		enhebrado_indice_ok = true
+		tiempo_postura_estable += delta
+		if tiempo_postura_estable >= tiempo_req:
+			tiempo_postura_estable = 0.0
+			return true
+	else:
+		enhebrado_indice_ok = false
+		tiempo_postura_estable = maxf(0.0, tiempo_postura_estable - delta)
+	return false
+
+
 func _evaluar_paso_postura(delta: float) -> void:
 	match paso_postura:
-		PasoPostura.SOSTENER_HERRAMIENTAS:
-			var gancho_ok: bool = mano_der["agarrando"] == "ganchillo"
-			var hilo_agarrado: bool = mano_izq["agarrando"] == "hilo"
-
-			if gancho_ok and hilo_agarrado:
-				_limpiar_correccion()
-				tiempo_postura_estable += delta
-				if tiempo_postura_estable >= 1.2:
-					paso_postura = PasoPostura.COMPLETADO
-					var est_post: int = progreso_xr.registrar_etapa_completada("postura") if progreso_xr else 3
-					_desbloquear_recompensa("postura")
-					_lanzar_celebracion()
-					if sonido_xr:
-						sonido_xr.reproducir_exito()
-					_actualizar_ui_paso()
-					_mostrar_transicion_nivel(
-						LeccionActiva.NUDO_DESLIZADO,
-						est_post,
-						"Enhebrar la lana en tus dedos y sujetar el ganchillo",
-						"1. Nudo deslizado alrededor de tu dedo índice izquierdo"
-					)
-			else:
-				tiempo_postura_estable = maxf(0.0, tiempo_postura_estable - delta)
-
-		PasoPostura.ENHEBRAR_DEDOS:
-			var punta_h: Vector3 = hilo_xr.obtener_punta_global()
-			var pos_men: Vector3 = mano_izq.get("menique", Vector3.ZERO)
-			var pos_anu: Vector3 = mano_izq.get("anular_punta", Vector3.ZERO)
-			var pos_ind: Vector3 = mano_izq.get("punta_indice", Vector3.ZERO)
-			if aro_enhebrado_1 and mano_izq["disponible"]:
-				aro_enhebrado_1.visible = true
-				aro_enhebrado_1.global_position = pos_men
-				var mat1 := aro_enhebrado_1.material_override as StandardMaterial3D
-				if not enhebrado_menique_ok and punta_h.distance_to(pos_men) <= 0.08:
-					enhebrado_menique_ok = true
-					if sonido_xr:
-						sonido_xr.reproducir_clic()
-				if mat1:
-					mat1.albedo_color = Color(0.18, 0.88, 0.48, 0.90) if enhebrado_menique_ok else Color(0.24, 0.78, 1.0, 0.88)
-			if aro_enhebrado_3 and mano_izq["disponible"]:
-				aro_enhebrado_3.visible = enhebrado_menique_ok
-				aro_enhebrado_3.global_position = pos_anu
-				var mat3 := aro_enhebrado_3.material_override as StandardMaterial3D
-				if enhebrado_menique_ok and not enhebrado_anular_ok and punta_h.distance_to(pos_anu) <= 0.08:
-					enhebrado_anular_ok = true
-					if sonido_xr:
-						sonido_xr.reproducir_clic()
-				if mat3:
-					mat3.albedo_color = Color(0.18, 0.88, 0.48, 0.90) if enhebrado_anular_ok else Color(0.28, 0.92, 0.86, 0.88)
-			if aro_enhebrado_2 and mano_izq["disponible"]:
-				aro_enhebrado_2.visible = enhebrado_anular_ok
-				aro_enhebrado_2.global_position = pos_ind
-				var mat2 := aro_enhebrado_2.material_override as StandardMaterial3D
-				if enhebrado_anular_ok and not enhebrado_indice_ok and punta_h.distance_to(pos_ind) <= 0.08:
-					enhebrado_indice_ok = true
-					if sonido_xr:
-						sonido_xr.reproducir_clic()
-				if mat2:
-					mat2.albedo_color = Color(0.18, 0.88, 0.48, 0.90) if enhebrado_indice_ok else Color(1.0, 0.80, 0.25, 0.88)
-
-			if hilo_xr and mano_izq["disponible"]:
-				hilo_xr.actualizar_guia_enhebrado(
-					enhebrado_menique_ok,
-					enhebrado_anular_ok,
-					enhebrado_indice_ok,
-					pos_men,
-					pos_anu,
-					pos_ind
+		PasoPostura.ENHEBRAR_DEDOS, PasoPostura.SOSTENER_HERRAMIENTAS:
+			if _evaluar_enganche_mano_izquierda(delta, 0.85):
+				paso_postura = PasoPostura.COMPLETADO
+				var est_post: int = progreso_xr.registrar_etapa_completada("postura") if progreso_xr else 3
+				_desbloquear_recompensa("postura")
+				_lanzar_celebracion()
+				if sonido_xr:
+					sonido_xr.reproducir_exito()
+				_actualizar_ui_paso()
+				_mostrar_transicion_nivel(
+					LeccionActiva.NUDO_DESLIZADO,
+					est_post,
+					"Sujetar el ganchillo y enganchar la lana sobre tu índice izquierdo",
+					"1. Nudo deslizado alrededor de tu dedo índice izquierdo"
 				)
-
-			if enhebrado_menique_ok and enhebrado_anular_ok and enhebrado_indice_ok:
-				tiempo_postura_estable += delta
-				if tiempo_postura_estable >= 1.5:
-					if aro_enhebrado_1:
-						aro_enhebrado_1.visible = false
-					if aro_enhebrado_2:
-						aro_enhebrado_2.visible = false
-					if aro_enhebrado_3:
-						aro_enhebrado_3.visible = false
-					paso_postura = PasoPostura.SOSTENER_HERRAMIENTAS
-					tiempo_postura_estable = 0.0
-					if sonido_xr:
-						sonido_xr.reproducir_paso()
-					_actualizar_ui_paso()
-			else:
-				tiempo_postura_estable = maxf(0.0, tiempo_postura_estable - delta)
 
 		PasoPostura.COMPLETADO:
 			if tiempo_transicion_postura > 0.0:
@@ -1803,93 +1920,34 @@ func _evaluar_paso_cadeneta(punta_ganchillo: Vector3, delta: float) -> void:
 
 	match paso_cadeneta:
 		PasoCadeneta.ENHEBRAR_DEDOS:
-			var p_hebra: Vector3 = hilo_xr.obtener_punto_hebra_trabajo_global() if hilo_xr else mano_izq.get("ultimo_punto", Vector3.ZERO)
-			var pos_men_c: Vector3 = mano_izq.get("menique", Vector3.ZERO)
-			var pos_anu_c: Vector3 = mano_izq.get("anular_punta", Vector3.ZERO)
-			var pos_ind_c: Vector3 = mano_izq.get("punta_indice", Vector3.ZERO)
-			var punto_ref_izq: Vector3 = mano_izq.get("ultimo_punto", Vector3.ZERO)
-
-			if aro_enhebrado_1 and mano_izq["disponible"]:
-				aro_enhebrado_1.visible = true
-				aro_enhebrado_1.global_position = pos_men_c
-				var mat1_c := aro_enhebrado_1.material_override as StandardMaterial3D
-				if not enhebrado_menique_ok and (p_hebra.distance_to(pos_men_c) <= 0.12 or punto_ref_izq.distance_to(pos_men_c) <= 0.08):
-					enhebrado_menique_ok = true
-					if sonido_xr:
-						sonido_xr.reproducir_clic()
-				if mat1_c:
-					mat1_c.albedo_color = Color(0.18, 0.88, 0.48, 0.90) if enhebrado_menique_ok else Color(0.24, 0.78, 1.0, 0.88)
-
-			if aro_enhebrado_3 and mano_izq["disponible"]:
-				aro_enhebrado_3.visible = enhebrado_menique_ok
-				aro_enhebrado_3.global_position = pos_anu_c
-				var mat3_c := aro_enhebrado_3.material_override as StandardMaterial3D
-				if enhebrado_menique_ok and not enhebrado_anular_ok and (p_hebra.distance_to(pos_anu_c) <= 0.12 or punto_ref_izq.distance_to(pos_anu_c) <= 0.08):
-					enhebrado_anular_ok = true
-					if sonido_xr:
-						sonido_xr.reproducir_clic()
-				if mat3_c:
-					mat3_c.albedo_color = Color(0.18, 0.88, 0.48, 0.90) if enhebrado_anular_ok else Color(0.28, 0.92, 0.86, 0.88)
-
-			if aro_enhebrado_2 and mano_izq["disponible"]:
-				aro_enhebrado_2.visible = enhebrado_anular_ok
-				aro_enhebrado_2.global_position = pos_ind_c
-				var mat2_c := aro_enhebrado_2.material_override as StandardMaterial3D
-				if enhebrado_anular_ok and not enhebrado_indice_ok and (p_hebra.distance_to(pos_ind_c) <= 0.12 or punto_ref_izq.distance_to(pos_ind_c) <= 0.08):
-					enhebrado_indice_ok = true
-					if sonido_xr:
-						sonido_xr.reproducir_clic()
-				if mat2_c:
-					mat2_c.albedo_color = Color(0.18, 0.88, 0.48, 0.90) if enhebrado_indice_ok else Color(1.0, 0.80, 0.25, 0.88)
-
-			if enhebrado_menique_ok and enhebrado_anular_ok and enhebrado_indice_ok:
-				tiempo_postura_estable += delta
-				if tiempo_postura_estable >= 1.2:
-					if aro_enhebrado_1:
-						aro_enhebrado_1.visible = false
-					if aro_enhebrado_2:
-						aro_enhebrado_2.visible = false
-					if aro_enhebrado_3:
-						aro_enhebrado_3.visible = false
-					tiempo_postura_estable = 0.0
-					paso_cadeneta = PasoCadeneta.TOMAR_LAZADA
-					cooldown_paso_crochet = COOLDOWN_PASO_CROCHET
-					if sonido_xr:
-						sonido_xr.reproducir_paso()
-					_actualizar_ui_paso()
-			else:
-				tiempo_postura_estable = maxf(0.0, tiempo_postura_estable - delta)
+			if _evaluar_enganche_mano_izquierda(delta, 0.55):
+				paso_cadeneta = PasoCadeneta.TOMAR_LAZADA
+				cooldown_paso_crochet = 0.45
+				if sonido_xr:
+					sonido_xr.reproducir_paso()
+				_actualizar_ui_paso()
 
 		PasoCadeneta.TOMAR_LAZADA:
-			if gancho_ok and not tension_ok and mano_izq["agarrando"] == "hilo":
-				_disparar_correccion("sin_tension", "Eleva más la hebra izquierda para tensarla bien")
-			elif gancho_ok and not tension_ok and punta_ganchillo.distance_to(hilo_xr.obtener_punta_global()) <= 0.14:
-				_disparar_correccion("sin_tension", "Sostén y eleva la hebra con tu mano izquierda primero")
-
 			if not (tension_ok and gancho_ok):
 				_reiniciar_vuelta_lazada()
+				hilo_xr.actualizar_progreso_lazada_cadeneta(0.0)
 				return
 
-			if pos_ancla_lazada != Vector3.ZERO and punta_ganchillo.distance_to(pos_ancla_lazada) > 0.24 and absf(angulo_lazada_cadeneta) < 0.35:
-				_disparar_correccion("sin_lazada", "Primero rodea la hebra tensa (lazada) antes de jalar")
-
-			if _evaluar_vuelta_lazada(punta_ganchillo):
+			var lazada_lista: bool = _evaluar_vuelta_lazada(punta_ganchillo)
+			var prog_laz: float = clampf(absf(angulo_lazada_cadeneta) / ANGULO_LAZADA_CADENETA, 0.0, 1.0)
+			hilo_xr.actualizar_progreso_lazada_cadeneta(1.0 if lazada_lista else prog_laz)
+			if lazada_lista:
 				_limpiar_correccion()
 				hilo_xr.activar_lazada_cadeneta()
 				pos_inicio_jalon_cadeneta = punta_ganchillo
 				paso_cadeneta = PasoCadeneta.PASAR_LAZADA
-				cooldown_paso_crochet = COOLDOWN_PASO_CROCHET
+				cooldown_paso_crochet = 0.25
 				if sonido_xr:
 					sonido_xr.reproducir_clic()
 				_actualizar_ui_paso()
 
 		PasoCadeneta.PASAR_LAZADA:
 			if not gancho_ok:
-				_disparar_correccion("sin_ganchillo", "Sujeta el ganchillo con tu mano derecha para pasar la lazada")
-				return
-			var vec_cad: Vector3 = punta_ganchillo - pos_inicio_jalon_cadeneta
-			if vec_cad.z < -0.045:
-				_disparar_correccion("direccion_inversa", "Jala el ganchillo hacia atrás (hacia ti), no hacia adelante")
 				return
 			var dist_jalon: float = _medir_jalon_atras(punta_ganchillo, pos_inicio_jalon_cadeneta)
 			var prog_jalon: float = clampf(dist_jalon / DISTANCIA_JALON_CADENETA, 0.0, 1.0)
@@ -1899,7 +1957,7 @@ func _evaluar_paso_cadeneta(punta_ganchillo: Vector3, delta: float) -> void:
 				hilo_xr.completar_eslabon_cadeneta()
 				if progreso_xr:
 					progreso_xr.registrar_paso_completado("cadeneta", "eslabon_%d" % hilo_xr.cantidad_cadenetas)
-				cooldown_paso_crochet = COOLDOWN_PASO_CROCHET
+				cooldown_paso_crochet = 0.85
 				if hilo_xr.cantidad_cadenetas >= TOTAL_ESLABONES_CADENETA:
 					paso_cadeneta = PasoCadeneta.COMPLETADO
 					var est_cad: int = progreso_xr.registrar_etapa_completada("cadeneta") if progreso_xr else 3
@@ -1941,88 +1999,76 @@ func _evaluar_paso_punto_bajo(punta_ganchillo: Vector3) -> void:
 			if gancho_ok:
 				var diff_esl: Vector3 = punta_ganchillo - pos_esl
 				var dist_xy: float = Vector2(diff_esl.x, diff_esl.y).length()
-				var profundidad_ok: bool = diff_esl.z <= -0.008 and diff_esl.z >= -0.105
-				if dist_xy <= 0.048 and profundidad_ok:
+				var profundidad_ok: bool = diff_esl.z <= 0.010 and diff_esl.z >= -0.120
+				if dist_xy <= 0.062 and profundidad_ok:
 					_limpiar_correccion()
 					if progreso_xr:
 						progreso_xr.registrar_paso_completado("punto_bajo", "entrar_eslabon")
 					hilo_xr.entrar_eslabon_pb()
 					paso_punto_bajo = PasoPuntoBajo.PRIMERA_LAZADA
-					cooldown_paso_crochet = COOLDOWN_PASO_CROCHET
+					cooldown_paso_crochet = 0.35
 					if sonido_xr:
 						sonido_xr.reproducir_paso()
 					_actualizar_ui_paso()
-				elif diff_esl.z <= -0.015 and diff_esl.z >= -0.085 and dist_xy > 0.038 and dist_xy <= 0.13:
-					_disparar_correccion("fuera_aro", "Pasaste fuera del aro celeste; apunta al centro del eslabón")
 
 		PasoPuntoBajo.PRIMERA_LAZADA:
-			if gancho_ok and not tension_ok and mano_izq["agarrando"] == "hilo":
-				_disparar_correccion("sin_tension", "Mantén elevada y tensa la hebra izquierda detrás de la cadena")
 			if not (tension_ok and gancho_ok):
 				_reiniciar_vuelta_lazada()
+				hilo_xr.actualizar_progreso_lazada_pb(0.0)
 				return
-			if punta_ganchillo.z > pos_esl.z + 0.075 and absf(angulo_lazada_cadeneta) < 0.35:
-				_disparar_correccion("sin_lazada", "Saliste antes de rodear la hebra; toma lazada detrás de la cadena")
-			if _evaluar_vuelta_lazada(punta_ganchillo):
+			var laz1_ok: bool = _evaluar_vuelta_lazada(punta_ganchillo)
+			var prog_laz1: float = clampf(absf(angulo_lazada_cadeneta) / ANGULO_LAZADA_CADENETA, 0.0, 1.0)
+			hilo_xr.actualizar_progreso_lazada_pb(1.0 if laz1_ok else prog_laz1)
+			if laz1_ok:
 				_limpiar_correccion()
 				if progreso_xr:
 					progreso_xr.registrar_paso_completado("punto_bajo", "primera_lazada")
 				hilo_xr.activar_lazada_pb()
 				pos_inicio_jalon_pb = punta_ganchillo
 				paso_punto_bajo = PasoPuntoBajo.SACAR_PRIMER_LAZO
-				cooldown_paso_crochet = COOLDOWN_PASO_CROCHET
+				cooldown_paso_crochet = 0.25
 				if sonido_xr:
 					sonido_xr.reproducir_clic()
 				_actualizar_ui_paso()
 
 		PasoPuntoBajo.SACAR_PRIMER_LAZO:
 			if not gancho_ok:
-				_disparar_correccion("sin_ganchillo", "No sueltes el ganchillo mientras jalas el hilo por la cadena")
-				return
-			var vec_sal: Vector3 = punta_ganchillo - pos_inicio_jalon_pb
-			if vec_sal.z < -0.045:
-				_disparar_correccion("direccion_inversa", "Jala suavemente hacia ti por la cadena; no empujes hacia adelante")
 				return
 			var dist_sal: float = _medir_jalon_atras(punta_ganchillo, pos_inicio_jalon_pb)
-			hilo_xr.actualizar_jalon_pb(dist_sal / 0.105)
-			if dist_sal >= 0.105:
+			hilo_xr.actualizar_jalon_pb(dist_sal / DISTANCIA_JALON_CADENETA)
+			if dist_sal >= DISTANCIA_JALON_CADENETA:
 				_limpiar_correccion()
 				if progreso_xr:
 					progreso_xr.registrar_paso_completado("punto_bajo", "sacar_lazo")
 				hilo_xr.completar_primer_lazo_pb()
 				paso_punto_bajo = PasoPuntoBajo.SEGUNDA_LAZADA
-				cooldown_paso_crochet = COOLDOWN_PASO_CROCHET
+				cooldown_paso_crochet = 0.45
 				if sonido_xr:
 					sonido_xr.reproducir_paso()
 				_actualizar_ui_paso()
 
 		PasoPuntoBajo.SEGUNDA_LAZADA:
-			if gancho_ok and not tension_ok and mano_izq["agarrando"] == "hilo":
-				_disparar_correccion("sin_tension", "Mantén tensa la hebra izquierda para hacer la segunda lazada")
 			if not (tension_ok and gancho_ok):
 				_reiniciar_vuelta_lazada()
+				hilo_xr.actualizar_progreso_lazada_pb(0.0)
 				return
-			if pos_ancla_lazada != Vector3.ZERO and punta_ganchillo.distance_to(pos_ancla_lazada) > 0.24 and absf(angulo_lazada_cadeneta) < 0.35:
-				_disparar_correccion("sin_lazada", "Primero rodea la hebra tensa de nuevo antes de cerrar")
-			if _evaluar_vuelta_lazada(punta_ganchillo):
+			var laz2_ok: bool = _evaluar_vuelta_lazada(punta_ganchillo)
+			var prog_laz2: float = clampf(absf(angulo_lazada_cadeneta) / ANGULO_LAZADA_CADENETA, 0.0, 1.0)
+			hilo_xr.actualizar_progreso_lazada_pb(1.0 if laz2_ok else prog_laz2)
+			if laz2_ok:
 				_limpiar_correccion()
 				if progreso_xr:
 					progreso_xr.registrar_paso_completado("punto_bajo", "segunda_lazada")
 				hilo_xr.activar_lazada_pb()
 				pos_inicio_jalon_pb = punta_ganchillo
 				paso_punto_bajo = PasoPuntoBajo.CERRAR_PUNTOS
-				cooldown_paso_crochet = COOLDOWN_PASO_CROCHET
+				cooldown_paso_crochet = 0.25
 				if sonido_xr:
 					sonido_xr.reproducir_clic()
 				_actualizar_ui_paso()
 
 		PasoPuntoBajo.CERRAR_PUNTOS:
 			if not gancho_ok:
-				_disparar_correccion("sin_ganchillo", "Sujeta el ganchillo con la mano derecha al cerrar los 2 orificios")
-				return
-			var vec_cierre: Vector3 = punta_ganchillo - pos_inicio_jalon_pb
-			if vec_cierre.z < -0.045:
-				_disparar_correccion("direccion_inversa", "Jala hacia atrás pasando por los 2 orificios; no empujes")
 				return
 			var dist_cierre: float = _medir_jalon_atras(punta_ganchillo, pos_inicio_jalon_pb)
 			hilo_xr.actualizar_jalon_pb(dist_cierre / DISTANCIA_JALON_CADENETA)
@@ -2031,7 +2077,7 @@ func _evaluar_paso_punto_bajo(punta_ganchillo: Vector3) -> void:
 				hilo_xr.completar_punto_bajo()
 				if progreso_xr:
 					progreso_xr.registrar_paso_completado("punto_bajo", "punto_%d" % hilo_xr.cantidad_puntos_bajos)
-				cooldown_paso_crochet = COOLDOWN_PASO_CROCHET
+				cooldown_paso_crochet = 0.85
 				if hilo_xr.cantidad_puntos_bajos >= TOTAL_PUNTOS_BAJOS:
 					paso_punto_bajo = PasoPuntoBajo.COMPLETADO
 					_soltar_objeto_si_agarrado("hilo")
@@ -2063,6 +2109,8 @@ func _reiniciar_vuelta_lazada() -> void:
 	angulo_lazada_cadeneta = 0.0
 	vec_lazada_anterior = Vector3.ZERO
 	pos_ancla_lazada = Vector3.ZERO
+	recorrido_zona_lazada = 0.0
+	pos_lazada_zona_prev = Vector3.ZERO
 
 
 func _evaluar_vuelta_lazada(punta_ganchillo: Vector3) -> bool:
@@ -2072,17 +2120,18 @@ func _evaluar_vuelta_lazada(punta_ganchillo: Vector3) -> bool:
 		pos_ancla_lazada = seg[1]
 	var puente: Vector3 = p_hebra.lerp(pos_ancla_lazada, 0.50)
 	var vec_hebra: Vector3 = p_hebra - pos_ancla_lazada
-	if vec_hebra.length_squared() < 0.0025:
+	if vec_hebra.length_squared() < 0.0020:
 		return false
 	var eje_hebra: Vector3 = vec_hebra.normalized()
 	var rel: Vector3 = punta_ganchillo - puente
 
-	if rel.length() > 0.23:
+	if rel.length() > 0.24:
 		_reiniciar_vuelta_lazada()
 		return false
 
+	# Requiere rodear deliberadamente la hebra tensa (~90 grados) sin dispararse por temblor.
 	var perp: Vector3 = rel - eje_hebra * rel.dot(eje_hebra)
-	if rel.length() <= 0.17 and perp.length() >= 0.020:
+	if rel.length() <= 0.15 and perp.length() >= 0.018:
 		if vec_lazada_anterior != Vector3.ZERO:
 			var d_ang: float = vec_lazada_anterior.signed_angle_to(perp, eje_hebra)
 			angulo_lazada_cadeneta += clampf(d_ang, -0.45, 0.45)
@@ -2094,8 +2143,8 @@ func _evaluar_vuelta_lazada(punta_ganchillo: Vector3) -> bool:
 
 
 func _evaluar_tiron_ajuste(punta_ganchillo: Vector3) -> void:
-	var tirando: bool = mano_izq["agarrando"] in ["hilo", "ovillo"] or mano_der["agarrando"] == "hilo"
-	if not tirando:
+	var tirando_pinza: bool = mano_izq["agarrando"] in ["hilo", "ovillo"] or mano_der["agarrando"] == "hilo"
+	if not tirando_pinza:
 		dist_tiron_base = -1.0
 		return
 
@@ -2130,10 +2179,11 @@ func _continuar_a_cadeneta() -> void:
 	cooldown_paso_crochet = 0.0
 	_limpiar_correccion()
 	leccion_activa = LeccionActiva.CADENETA
-	paso_cadeneta = PasoCadeneta.TOMAR_LAZADA
+	paso_cadeneta = PasoCadeneta.ENHEBRAR_DEDOS
 	enhebrado_menique_ok = false
 	enhebrado_anular_ok = false
 	enhebrado_indice_ok = false
+	altura_enganche_izq = -1.0
 	tiempo_postura_estable = 0.0
 	_reiniciar_vuelta_lazada()
 	if progreso_xr:
@@ -2197,6 +2247,7 @@ func _reiniciar_leccion() -> void:
 		enhebrado_menique_ok = false
 		enhebrado_anular_ok = false
 		enhebrado_indice_ok = false
+		altura_enganche_izq = -1.0
 		if hilo_xr:
 			hilo_xr.reiniciar()
 	elif leccion_activa == LeccionActiva.PUNTO_BAJO:
@@ -2204,10 +2255,11 @@ func _reiniciar_leccion() -> void:
 		if hilo_xr:
 			hilo_xr.iniciar_modo_punto_bajo(ganchillo)
 	elif leccion_activa == LeccionActiva.CADENETA:
-		paso_cadeneta = PasoCadeneta.TOMAR_LAZADA
+		paso_cadeneta = PasoCadeneta.ENHEBRAR_DEDOS
 		enhebrado_menique_ok = false
 		enhebrado_anular_ok = false
 		enhebrado_indice_ok = false
+		altura_enganche_izq = -1.0
 		if hilo_xr:
 			hilo_xr.iniciar_modo_cadeneta(ganchillo)
 	else:
@@ -2286,6 +2338,70 @@ func _actualizar_color_boton(boton: MeshInstance3D, activo: bool, color_base: Co
 		mat.albedo_color = color_base
 
 
+func _ocultar_trayectoria_guia() -> void:
+	for nodo_t in trayectoria_nodos:
+		if nodo_t:
+			nodo_t.visible = false
+
+
+func _actualizar_trayectoria_guia(puntos_ruta: Array[Vector3], progreso: float) -> void:
+	if trayectoria_nodos.is_empty() or puntos_ruta.size() < 2:
+		_ocultar_trayectoria_guia()
+		return
+	var total_n: int = trayectoria_nodos.size()
+	var segs: int = puntos_ruta.size() - 1
+	var prog_c: float = clampf(progreso, 0.0, 1.0)
+	var idx_actual: int = mini(total_n - 1, int(floor(prog_c * float(total_n))))
+	var pulso: float = 1.0 + sin(tiempo_anim * 6.5) * 0.28
+	for i in range(total_n):
+		var nodo_t: MeshInstance3D = trayectoria_nodos[i]
+		if nodo_t == null:
+			continue
+		var u: float = float(i) / float(total_n - 1)
+		var pf: float = u * float(segs)
+		var s_idx: int = mini(int(pf), segs - 1)
+		var s_frac: float = pf - float(s_idx)
+		nodo_t.visible = true
+		nodo_t.global_position = puntos_ruta[s_idx].lerp(puntos_ruta[s_idx + 1], s_frac)
+		var mat_t := nodo_t.material_override as StandardMaterial3D
+		if i < idx_actual:
+			if mat_t:
+				mat_t.albedo_color = Color(0.24, 0.90, 0.52, 0.90)
+			nodo_t.scale = Vector3(0.85, 0.85, 0.85)
+		elif i == idx_actual:
+			if mat_t:
+				mat_t.albedo_color = Color(1.0, 0.84, 0.24, 0.98)
+			nodo_t.scale = Vector3(1.35 * pulso, 1.35 * pulso, 1.35 * pulso)
+		else:
+			if mat_t:
+				mat_t.albedo_color = Color(0.20, 0.76, 1.0, 0.72)
+			nodo_t.scale = Vector3.ONE
+
+
+func _animar_guia_enganche_izq() -> void:
+	aro_guia.visible = false
+	var gancho_ok_e: bool = mano_der["agarrando"] == "ganchillo"
+	if not gancho_ok_e:
+		_ocultar_trayectoria_guia()
+		punto_guia_animado.visible = true
+		var pulso_g: float = 1.0 + sin(tiempo_anim * 5.0) * 0.25
+		punto_guia_animado.global_position = ganchillo.to_global(Vector3(0.0, -0.035, 0.0))
+		punto_guia_animado.scale = Vector3(pulso_g, pulso_g, pulso_g)
+		return
+
+	punto_guia_animado.visible = false
+	var seg: Array[Vector3] = hilo_xr.obtener_segmento_hebra_cadeneta_global()
+	var centro_hebra: Vector3 = ovillo.global_position.lerp(seg[1], 0.50)
+	if not enhebrado_menique_ok:
+		# Muestra subir la mano izquierda desde abajo hacia la hebra tendida.
+		_actualizar_trayectoria_guia([centro_hebra + Vector3(0.0, -0.075, 0.02), centro_hebra], 0.0)
+	else:
+		# Ya enganchó la hebra: muestra levantar el índice izquierdo hacia arriba para tensarla.
+		var base_ind: Vector3 = mano_izq.get("punta_indice", centro_hebra)
+		var prog_sub: float = 1.0 if enhebrado_indice_ok else clampf((base_ind.y - altura_enganche_izq) / 0.045, 0.0, 0.95)
+		_actualizar_trayectoria_guia([base_ind, base_ind + Vector3(0.0, 0.065, 0.0)], prog_sub)
+
+
 func _animar_guias_movimiento() -> void:
 	if aro_guia == null or punto_guia_animado == null or hilo_xr == null:
 		return
@@ -2296,91 +2412,74 @@ func _animar_guias_movimiento() -> void:
 		return
 	aro_guia.rotation = Vector3.ZERO
 	if leccion_activa == LeccionActiva.POSTURA:
-		aro_guia.visible = false
 		if paso_postura == PasoPostura.COMPLETADO:
+			_ocultar_trayectoria_guia()
+			aro_guia.visible = false
 			punto_guia_animado.visible = false
 			return
-		var gancho_ok_p: bool = mano_der["agarrando"] == "ganchillo"
-		var hilo_ok_p: bool = mano_izq["agarrando"] == "hilo"
-		punto_guia_animado.visible = true
-		var pulso_p: float = 1.0 + sin(tiempo_anim * 5.0) * 0.25
-		if not gancho_ok_p:
-			punto_guia_animado.global_position = ganchillo.to_global(Vector3(0.0, -0.10, 0.0))
-			punto_guia_animado.scale = Vector3(pulso_p, pulso_p, pulso_p)
-		elif not hilo_ok_p:
-			punto_guia_animado.global_position = hilo_xr.obtener_punta_global()
-			punto_guia_animado.scale = Vector3(pulso_p, pulso_p, pulso_p)
-		else:
-			var meta_elev: Vector3 = estacion.to_global(Vector3(-0.08, 0.98, -1.52))
-			punto_guia_animado.global_position = hilo_xr.obtener_punta_global().lerp(meta_elev, fase)
-			punto_guia_animado.scale = Vector3.ONE
+		_animar_guia_enganche_izq()
 		return
 	if leccion_activa == LeccionActiva.CADENETA:
 		_animar_guias_cadeneta(fase)
 		return
 
 	var centro_lazo_mundo: Vector3 = hilo_xr.obtener_centro_lazo_global()
+	aro_guia.visible = false
 
 	match paso_actual:
 		PasoLeccion.ESTIRAR_HILO:
 			var origen_estirar: Vector3 = hilo_xr.obtener_punta_global()
 			var destino_estirar: Vector3 = mano_izq["indice_medio"] if mano_izq["disponible"] else estacion.to_global(Vector3(-0.08, 0.94, -1.52))
-			aro_guia.visible = mano_izq["disponible"]
-			if aro_guia.visible:
-				aro_guia.global_position = destino_estirar
-				aro_guia.rotation = Vector3(PI * 0.5, 0.0, 0.0)
-				aro_guia.scale = Vector3(0.65, 0.65, 0.65)
+			_actualizar_trayectoria_guia([origen_estirar, destino_estirar], 0.0)
 			punto_guia_animado.visible = true
 			punto_guia_animado.global_position = origen_estirar.lerp(destino_estirar, fase)
 
 		PasoLeccion.FORMAR_LAZO:
-			# Muestra el aro guía alrededor del dedo índice izquierdo para enrollar la lana.
+			# Trayectoria circular 3D alrededor del dedo índice izquierdo que se ilumina al enrollar.
 			var centro_dedo: Vector3 = mano_izq["indice_medio"] if mano_izq["disponible"] else estacion.to_global(Vector3(-0.06, 0.94, -1.56))
 			var eje_d: Vector3 = mano_izq["eje_indice"] if mano_izq["disponible"] else Vector3.FORWARD
 			var ref_d: Vector3 = Vector3.UP if absf(eje_d.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT
 			var u_d: Vector3 = eje_d.cross(ref_d).normalized()
 			var v_d: Vector3 = eje_d.cross(u_d).normalized()
-			aro_guia.visible = true
-			aro_guia.global_position = centro_dedo
-			aro_guia.rotation = Vector3(PI * 0.5, 0.0, 0.0)
-			aro_guia.scale = Vector3(0.72, 0.72, 0.72)
-			punto_guia_animado.visible = true
-			var ang: float = fase * TAU
-			punto_guia_animado.global_position = centro_dedo + (u_d * cos(ang) + v_d * sin(ang)) * 0.045
+			var ruta_dedo: Array[Vector3] = []
+			for k in range(9):
+				var ang_k: float = float(k) / 8.0 * TAU
+				ruta_dedo.append(centro_dedo + (u_d * cos(ang_k) + v_d * sin(ang_k)) * 0.036)
+			_actualizar_trayectoria_guia(ruta_dedo, hilo_xr.progreso_trazo_lazo)
+			punto_guia_animado.visible = false
 
 		PasoLeccion.METER_GANCHILLO:
-			var escala_lazo: float = clampf(hilo_xr.obtener_radio_lazo() / 0.052, 0.65, 1.5)
-			aro_guia.visible = true
-			aro_guia.global_position = centro_lazo_mundo
-			aro_guia.rotation = Vector3(PI * 0.5, 0.0, 0.0)
-			aro_guia.scale = Vector3(escala_lazo, escala_lazo, escala_lazo)
+			var ruta_meter: Array[Vector3] = [
+				centro_lazo_mundo + Vector3(0.02, 0.0, 0.065),
+				centro_lazo_mundo,
+				centro_lazo_mundo + Vector3(-0.01, 0.0, -0.025),
+			]
+			_actualizar_trayectoria_guia(ruta_meter, 0.0)
 			punto_guia_animado.visible = true
-			punto_guia_animado.global_position = centro_lazo_mundo + Vector3(0.0, 0.0, lerpf(0.075, -0.025, fase))
+			punto_guia_animado.global_position = ruta_meter[0].lerp(ruta_meter[2], fase)
 
 		PasoLeccion.ENGANCHAR_HEBRA:
-			aro_guia.visible = false
-			punto_guia_animado.visible = true
 			var punto_hebra: Vector3 = hilo_xr.obtener_punto_hebra_trabajo_global()
+			_actualizar_trayectoria_guia([centro_lazo_mundo, punto_hebra], 0.35)
+			punto_guia_animado.visible = true
 			var pulso: float = 1.0 + sin(tiempo_anim * 6.0) * 0.25
 			punto_guia_animado.global_position = punto_hebra
 			punto_guia_animado.scale = Vector3(pulso, pulso, pulso)
 			return
 
 		PasoLeccion.SACAR_LAZADA:
-			aro_guia.visible = true
-			aro_guia.global_position = centro_lazo_mundo
-			aro_guia.scale = Vector3(1.0, 1.0, 1.0)
-			punto_guia_animado.visible = true
-			punto_guia_animado.global_position = centro_lazo_mundo + Vector3(0.03 * fase, 0.12 * fase, 0.06 * fase)
+			var fin_sacar: Vector3 = centro_lazo_mundo + Vector3(0.03, 0.085, 0.055)
+			_actualizar_trayectoria_guia([centro_lazo_mundo, fin_sacar], hilo_xr.progreso_salida_nudo)
+			punto_guia_animado.visible = false
 
 		PasoLeccion.AJUSTAR_NUDO:
-			aro_guia.visible = false
-			punto_guia_animado.visible = true
-			var pos_ganchillo: Vector3 = ganchillo.to_global(Vector3(0.0, 0.15, 0.0))
-			punto_guia_animado.global_position = pos_ganchillo + Vector3(-0.16 * fase, 0.0, 0.05 * fase)
+			var pos_ganchillo: Vector3 = ganchillo.to_global(Vector3(0.0, 0.042, 0.0))
+			var fin_ajuste: Vector3 = pos_ganchillo + Vector3(-0.12, 0.0, 0.04)
+			_actualizar_trayectoria_guia([pos_ganchillo, fin_ajuste], hilo_xr.factor_ajuste)
+			punto_guia_animado.visible = false
 
 		PasoLeccion.COMPLETADO:
-			aro_guia.visible = false
+			_ocultar_trayectoria_guia()
 			punto_guia_animado.visible = false
 
 	punto_guia_animado.scale = Vector3.ONE
@@ -2389,18 +2488,24 @@ func _animar_guias_movimiento() -> void:
 func _mostrar_guia_postura_o_lazada(fase: float, tension_ok: bool, gancho_ok: bool) -> void:
 	punto_guia_animado.visible = true
 	if not tension_ok:
+		aro_guia.visible = false
 		var pulso_h: float = 1.0 + sin(tiempo_anim * 5.0) * 0.25
 		punto_guia_animado.global_position = hilo_xr.obtener_punta_global() + Vector3(0.0, 0.05 * fase, 0.0)
 		punto_guia_animado.scale = Vector3(pulso_h, pulso_h, pulso_h)
 	elif not gancho_ok:
+		aro_guia.visible = false
 		var pulso_g: float = 1.0 + sin(tiempo_anim * 5.0) * 0.25
-		punto_guia_animado.global_position = ganchillo.to_global(Vector3(0.0, -0.10, 0.0))
+		punto_guia_animado.global_position = ganchillo.to_global(Vector3(0.0, -0.035, 0.0))
 		punto_guia_animado.scale = Vector3(pulso_g, pulso_g, pulso_g)
 	else:
 		var seg: Array[Vector3] = hilo_xr.obtener_segmento_hebra_cadeneta_global()
-		var puente: Vector3 = seg[0].lerp(seg[1], 0.45)
+		var puente: Vector3 = seg[0].lerp(seg[1], 0.50)
+		aro_guia.visible = true
+		aro_guia.global_position = puente
+		aro_guia.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+		aro_guia.scale = Vector3(0.82, 0.82, 0.82)
 		var ang: float = fase * TAU
-		punto_guia_animado.global_position = puente + Vector3(0.0, cos(ang) * 0.045, sin(ang) * 0.045)
+		punto_guia_animado.global_position = puente + Vector3(0.0, cos(ang) * 0.040, sin(ang) * 0.040)
 		punto_guia_animado.scale = Vector3(0.55, 0.55, 0.55)
 
 
@@ -2418,42 +2523,75 @@ func _animar_guias_cadeneta(fase: float) -> void:
 
 	match paso_cadeneta:
 		PasoCadeneta.ENHEBRAR_DEDOS:
-			punto_guia_animado.visible = false
+			_animar_guia_enganche_izq()
 		PasoCadeneta.TOMAR_LAZADA:
-			_mostrar_guia_postura_o_lazada(fase, tension_ok, gancho_ok)
+			if not (tension_ok and gancho_ok):
+				_ocultar_trayectoria_guia()
+				_mostrar_guia_postura_o_lazada(fase, tension_ok, gancho_ok)
+			else:
+				punto_guia_animado.visible = false
+				var seg: Array[Vector3] = hilo_xr.obtener_segmento_hebra_cadeneta_global()
+				var puente: Vector3 = seg[0].lerp(seg[1], 0.50)
+				var ruta_laz: Array[Vector3] = [
+					puente + Vector3(0.012, -0.032, 0.024),
+					puente + Vector3(-0.008, -0.022, -0.020),
+					puente + Vector3(-0.012, 0.018, -0.024),
+					puente + Vector3(0.010, 0.022, 0.018),
+				]
+				_actualizar_trayectoria_guia(ruta_laz, hilo_xr.progreso_lazada_cadeneta)
 		PasoCadeneta.PASAR_LAZADA:
-			_mostrar_guia_jalon(pos_inicio_jalon_cadeneta, fase, 0.12)
+			punto_guia_animado.visible = false
+			var dir_atras: Vector3 = -ganchillo.global_transform.basis.y.normalized() * DISTANCIA_JALON_CADENETA
+			_actualizar_trayectoria_guia([pos_inicio_jalon_cadeneta, pos_inicio_jalon_cadeneta + dir_atras], hilo_xr.progreso_jalon_cadeneta)
 		PasoCadeneta.COMPLETADO:
+			_ocultar_trayectoria_guia()
 			punto_guia_animado.visible = false
 
 
 func _animar_guias_punto_bajo(fase: float) -> void:
+	aro_guia.visible = false
 	var tension_ok: bool = hilo_xr.tension_cadeneta_activa()
 	var gancho_ok: bool = mano_der["agarrando"] == "ganchillo"
 
 	match paso_punto_bajo:
 		PasoPuntoBajo.ENTRAR_ESLABON:
 			var pos_esl: Vector3 = hilo_xr.obtener_posicion_eslabon_pb_global()
-			aro_guia.visible = true
-			aro_guia.rotation = Vector3(PI * 0.5, 0.0, 0.0)
-			aro_guia.global_position = pos_esl
-			aro_guia.scale = Vector3(0.55, 0.55, 0.55)
-			punto_guia_animado.visible = true
 			if not gancho_ok:
+				_ocultar_trayectoria_guia()
+				punto_guia_animado.visible = true
 				var pulso_g: float = 1.0 + sin(tiempo_anim * 5.0) * 0.25
-				punto_guia_animado.global_position = ganchillo.to_global(Vector3(0.0, -0.10, 0.0))
+				punto_guia_animado.global_position = ganchillo.to_global(Vector3(0.0, -0.035, 0.0))
 				punto_guia_animado.scale = Vector3(pulso_g, pulso_g, pulso_g)
 			else:
-				punto_guia_animado.global_position = pos_esl + Vector3(0.0, 0.004, lerpf(0.080, -0.030, fase))
-				punto_guia_animado.scale = Vector3(0.70, 0.70, 0.70)
+				punto_guia_animado.visible = false
+				_actualizar_trayectoria_guia([
+					pos_esl + Vector3(0.0, 0.004, 0.068),
+					pos_esl + Vector3(0.0, 0.004, -0.025),
+				], 0.0)
 		PasoPuntoBajo.PRIMERA_LAZADA, PasoPuntoBajo.SEGUNDA_LAZADA:
-			aro_guia.visible = false
-			_mostrar_guia_postura_o_lazada(fase, tension_ok, gancho_ok)
+			if not (tension_ok and gancho_ok):
+				_ocultar_trayectoria_guia()
+				_mostrar_guia_postura_o_lazada(fase, tension_ok, gancho_ok)
+			else:
+				punto_guia_animado.visible = false
+				var seg: Array[Vector3] = hilo_xr.obtener_segmento_hebra_cadeneta_global()
+				var puente: Vector3 = seg[0].lerp(seg[1], 0.50)
+				var ruta_laz_pb: Array[Vector3] = [
+					puente + Vector3(0.012, -0.032, 0.024),
+					puente + Vector3(-0.008, -0.022, -0.020),
+					puente + Vector3(-0.012, 0.018, -0.024),
+					puente + Vector3(0.010, 0.022, 0.018),
+				]
+				_actualizar_trayectoria_guia(ruta_laz_pb, hilo_xr.progreso_lazada_pb)
 		PasoPuntoBajo.SACAR_PRIMER_LAZO, PasoPuntoBajo.CERRAR_PUNTOS:
-			aro_guia.visible = false
-			_mostrar_guia_jalon(pos_inicio_jalon_pb, fase, 0.11)
+			punto_guia_animado.visible = false
+			var origen_jal: Vector3 = pos_inicio_jalon_pb
+			if origen_jal == Vector3.ZERO or origen_jal.y < 0.84:
+				origen_jal = ganchillo.to_global(Vector3(0.0, Y_PUNTA_GANCHILLO, 0.0))
+			var dir_atras: Vector3 = -ganchillo.global_transform.basis.y.normalized() * DISTANCIA_JALON_CADENETA
+			_actualizar_trayectoria_guia([origen_jal, origen_jal + dir_atras], hilo_xr.progreso_jalon_pb)
 		PasoPuntoBajo.COMPLETADO:
-			aro_guia.visible = false
+			_ocultar_trayectoria_guia()
 			punto_guia_animado.visible = false
 
 
@@ -2582,7 +2720,7 @@ func _obtener_datos_pinza(mano: Dictionary, seguimiento: XRNode3D) -> Dictionary
 				XRHandTracker.HAND_JOINT_PINKY_FINGER_PHALANX_PROXIMAL,
 				pos_anular
 			)
-			var agarre_palma: bool = pos_medio_punta.distance_to(pos_palma) <= 0.068
+			var agarre_palma: bool = pos_medio_punta.distance_to(pos_palma) <= 0.052
 			var dir_ind: Vector3 = pos_indice - pos_prox
 			var eje_indice: Vector3 = dir_ind.normalized() if dir_ind.length_squared() >= 0.0001 else (-basis_mano.z).normalized()
 
@@ -2634,13 +2772,14 @@ func _actualizar_colores() -> void:
 		color_ovillo_actual.lightened(0.22),
 		color_ovillo_actual * 0.28
 	)
-	_aplicar_color_material(
-		material_ganchillo,
-		_modo_objeto("ganchillo"),
-		COLOR_GANCHILLO_NORMAL,
-		COLOR_GANCHILLO_CERCA,
-		Color(0.15, 0.22, 0.30, 1.0)
-	)
+	if material_ganchillo:
+		var modo_g: String = _modo_objeto("ganchillo")
+		material_ganchillo.albedo_color = COLOR_GANCHILLO_NORMAL
+		if modo_g == "cerca":
+			material_ganchillo.emission_enabled = true
+			material_ganchillo.emission = Color(0.10, 0.16, 0.12, 1.0)
+		else:
+			material_ganchillo.emission_enabled = false
 	if hilo_xr:
 		hilo_xr.aplicar_estado_visual(_modo_objeto("hilo"))
 
@@ -2681,11 +2820,11 @@ func _aplicar_color_material(
 
 func _mensaje_faltante_postura(prefijo: String, tension_ok: bool, gancho_ok: bool) -> String:
 	if not tension_ok and not gancho_ok:
-		return "%s: Postura inicial\nPasa la lana entre índice y anular (izq.) y toma el ganchillo tipo lápiz (der.)" % prefijo
+		return "%s: Postura lista\nEleva tu índice izquierdo (la lana corre sobre él) y toma el ganchillo (der.)" % prefijo
 	if not tension_ok:
-		return "%s: Tensa la hebra\nEleva tu mano izquierda pasando la lana entre índice y anular" % prefijo
+		return "%s: Tensa con tu índice izquierdo\nEleva tu mano izquierda con el índice extendido (no pinces la lana)" % prefijo
 	if not gancho_ok:
-		return "%s: Toma el ganchillo\nSujeta el ganchillo tipo lápiz entre pulgar e índice (mano der.)" % prefijo
+		return "%s: Toma el ganchillo\nSujeta el mango verde del ganchillo tipo lápiz (mano der.)" % prefijo
 	return ""
 
 
@@ -2701,11 +2840,16 @@ func _aplicar_mensaje_tablero(texto_base: String) -> void:
 		mensaje.visible = mostrar_en_pizarra
 		if mostrar_en_pizarra:
 			var es_largo: bool = mostrando_resumen or salida.count("\n") >= 2 or salida.length() > 115
-			var tamano_objetivo: int = 19 if es_largo else 23
+			var tamano_objetivo: int = 16 if es_largo else 22
 			if mensaje.font_size != tamano_objetivo:
 				mensaje.font_size = tamano_objetivo
+			mensaje.position = Vector3(0.0, 1.565, -1.70) if es_largo else Vector3(0.0, 1.535, -1.70)
 			if mensaje.text != salida:
 				mensaje.text = salida
+	if estado_progreso_ui:
+		estado_progreso_ui.visible = not mostrar_en_pizarra
+	if barra_relleno and mostrar_en_pizarra:
+		barra_relleno.visible = false
 
 	if panel_manos:
 		panel_manos.visible = false
@@ -2766,24 +2910,16 @@ func _actualizar_mensaje_general() -> void:
 	if leccion_activa == LeccionActiva.POSTURA:
 		if paso_postura == PasoPostura.COMPLETADO:
 			texto = "¡Excelente postura! (100%)\nGanaste tu primera recompensa en la bandeja"
-		elif paso_postura == PasoPostura.ENHEBRAR_DEDOS:
-			if not enhebrado_menique_ok:
-				texto = "Agarre en dedos (1/3): Toma la punta de la lana\nCon tu mano der., pásala por el aro azul de tu meñique izq."
-			elif not enhebrado_anular_ok:
-				texto = "Agarre en dedos (2/3): Pasa entre los dedos\nCon tu mano der., lleva la lana al aro turquesa de tu dedo anular"
-			elif not enhebrado_indice_ok:
-				texto = "Agarre en dedos (3/3): Sube al índice\nLleva la lana al aro dorado sobre la punta de tu índice izquierdo"
-			else:
-				texto = "¡Listo! Así se sujeta la lana entre tus dedos (%d%%)\nAhora pasarás a sujetar el ganchillo..." % pct
 		else:
 			var gancho_ok_p: bool = mano_der["agarrando"] == "ganchillo"
-			var hilo_ok_p: bool = mano_izq["agarrando"] == "hilo"
 			if not gancho_ok_p:
-				texto = "Postura (%d%%): Toma el ganchillo\nCierra los dedos sobre el mango ergonómico con tu mano derecha" % pct
-			elif not hilo_ok_p:
-				texto = "Postura (%d%%): Toma la hebra\nPinza la punta del hilo con tu mano izquierda" % pct
+				texto = "Postura (1/3): Toma el ganchillo\nSujeta el mango verde del ganchillo tipo lápiz con tu mano derecha"
+			elif not enhebrado_menique_ok:
+				texto = "Postura (2/3): Engancha la hebra en tu anillo guía-hilo\nAcerca el anillo dorado de tu dedo índice izquierdo a la hebra"
+			elif not enhebrado_indice_ok:
+				texto = "Postura (3/3): Tensa con tu índice izquierdo\nLevanta tu dedo índice izquierdo para tensar la lana que pasa por el anillo"
 			else:
-				texto = "Postura (%d%%): Mantén la posición\nSostén firme ambas manos elevadas frente a ti..." % pct
+				texto = "Postura: ¡Perfecto! Mantén la tensión un segundo (%d%%)" % pct
 		_aplicar_mensaje_tablero(texto)
 		return
 
@@ -2823,14 +2959,14 @@ func _actualizar_mensaje_general() -> void:
 		var gancho_ok: bool = mano_der["agarrando"] == "ganchillo"
 		match paso_cadeneta:
 			PasoCadeneta.ENHEBRAR_DEDOS:
-				if not enhebrado_menique_ok:
-					texto = "%s: Enhebra la lana (1/3)\nPasa la hebra por el aro azul de tu meñique izquierdo" % prefijo_cad
-				elif not enhebrado_anular_ok:
-					texto = "%s: Enhebra la lana (2/3)\nPasa la hebra por el aro turquesa de tu anular" % prefijo_cad
+				if not gancho_ok:
+					texto = "%s: Primero toma el ganchillo\nSujeta el mango verde con tu mano derecha" % prefijo_cad
+				elif not enhebrado_menique_ok:
+					texto = "%s: Engancha la hebra en tu anillo guía-hilo\nAcerca el anillo dorado de tu índice izquierdo a la hebra" % prefijo_cad
 				elif not enhebrado_indice_ok:
-					texto = "%s: Enhebra la lana (3/3)\nSube la hebra al aro dorado sobre tu índice izquierdo" % prefijo_cad
+					texto = "%s: Levanta tu índice izquierdo\nEleva el anillo guía-hilo para tensar la lana" % prefijo_cad
 				else:
-					texto = "%s: ¡Listo para tejer!\nMantén la tensión en tu mano izquierda..." % prefijo_cad
+					texto = "%s: ¡Hebra lista en el anillo!\nMantén firme para tejer la cadeneta..." % prefijo_cad
 			PasoCadeneta.TOMAR_LAZADA:
 				texto = _mensaje_faltante_postura(prefijo_cad, tension_ok, gancho_ok)
 				if texto.is_empty():
@@ -2844,22 +2980,22 @@ func _actualizar_mensaje_general() -> void:
 
 	match paso_actual:
 		PasoLeccion.ESTIRAR_HILO:
-			texto = "Nudo (1/4): Con tu mano der., toma la punta de la lana (%d%%)\ny llévala hasta tu dedo índice izquierdo" % pct
+			texto = "Nudo (1/5): Con tu mano der., lleva la lana (%d%%)\nhasta tu dedo índice izquierdo" % pct
 
 		PasoLeccion.FORMAR_LAZO:
-			texto = "Nudo (2/4): Haz un círculo con la lana (%d%%)\nalrededor de tu dedo índice izquierdo" % pct
+			texto = "Nudo (2/5): Forma la orejita con cruce en X (%d%%)\nrodeando tu dedo índice izquierdo por la ruta de puntos" % pct
 
 		PasoLeccion.METER_GANCHILLO:
-			texto = "Nudo (3/4): Toma el ganchillo (mano der.) (%d%%)\ne introdúcelo por el círculo azul de tu dedo" % pct
+			texto = "Nudo (3/5): Toma el ganchillo con tu mano derecha (%d%%)\ne introdúcelo por el centro de la orejita" % pct
 
 		PasoLeccion.ENGANCHAR_HEBRA:
-			texto = "Nudo (4/4): Toca la hebra que brilla con el gancho (%d%%)\npara enganchar el hilo" % pct
+			texto = "Nudo (4/5): Engancha la hebra clara de atrás (%d%%)\ncon la punta metálica del ganchillo" % pct
 
 		PasoLeccion.SACAR_LAZADA:
-			texto = "Nudo (4/4): Jala el ganchillo hacia atrás (%d%%)\npasando el hilo por el círculo" % pct
+			texto = "Nudo (4/5): Saca esa hebra hacia afuera (%d%%)\npor el centro de la orejita siguiendo los puntos" % pct
 
 		PasoLeccion.AJUSTAR_NUDO:
-			texto = "Nudo: Aprieta el nudo sobre el ganchillo (%d%%)\nTira suavemente de la lana con tu mano izquierda" % pct
+			texto = "Nudo (5/5): Ajusta el nudo sobre el cuello metálico (%d%%)\nTira hacia abajo/izquierda de la hebra con tu mano izquierda" % pct
 
 		PasoLeccion.COMPLETADO:
 			texto = "¡Nudo deslizado completado! (100%)\nContinuando automáticamente con la cadeneta..."
