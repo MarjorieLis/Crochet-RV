@@ -31,6 +31,10 @@ func reproducir_alerta() -> void:
 	_generar_notas([[349.23, 0.08], [277.18, 0.11]], 0.24)
 
 
+func reproducir_voz_ovillin() -> void:
+	_generar_notas([[587.33, 0.045], [739.99, 0.045], [880.0, 0.065]], 0.20)
+
+
 func _generar_notas(notas: Array, amplitud: float) -> void:
 	if not playing:
 		play()

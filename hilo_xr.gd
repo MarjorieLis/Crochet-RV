@@ -71,6 +71,9 @@ var progreso_jalon_pb: float = 0.0
 var punto_tension_local: Vector3 = Vector3.ZERO
 var usando_tension_manual: bool = false
 var tiene_dedos_izq: bool = false
+var enhebrado_menique_fijo: bool = false
+var enhebrado_anular_fijo: bool = false
+var enhebrado_indice_fijo: bool = false
 var pos_indice_izq_local: Vector3 = Vector3.ZERO
 var pos_anular_izq_local: Vector3 = Vector3.ZERO
 var pos_menique_izq_local: Vector3 = Vector3.ZERO
@@ -78,6 +81,9 @@ var pos_palma_izq_local: Vector3 = Vector3.ZERO
 var pos_pulgar_izq_local: Vector3 = Vector3.ZERO
 var longitud_segmento: float = LONGITUD_SEGMENTO_MIN
 var arrastrando: bool = false
+var _malla_sucia: bool = false
+var _tiempo_malla: float = 0.0
+var _ultimo_estado_resaltado_pb: int = -1
 
 
 func _ready() -> void:
@@ -137,19 +143,25 @@ func _process(delta: float) -> void:
 	if ovillo == null:
 		return
 
+	_tiempo_malla += delta
 	var ancla_actual: Vector3 = _calcular_ancla_ovillo()
 	var ovillo_movido: bool = ancla_actual.distance_squared_to(ultima_pos_ovillo) > 0.000001
 
 	if estado_hilo in [EstadoHilo.ENGANCHADO, EstadoHilo.AJUSTANDO, EstadoHilo.AJUSTADO, EstadoHilo.CADENETA, EstadoHilo.PUNTO_BAJO] and ganchillo_objetivo:
 		var tf_actual: Transform3D = ganchillo_objetivo.global_transform
 		var gancho_movido: bool = (
-			tf_actual.origin.distance_squared_to(ultima_tf_ganchillo.origin) > 0.000001
-			or tf_actual.basis.y.dot(ultima_tf_ganchillo.basis.y) < 0.9999
-			or tf_actual.basis.x.dot(ultima_tf_ganchillo.basis.x) < 0.9999
+			tf_actual.origin.distance_squared_to(ultima_tf_ganchillo.origin) > 0.000002
+			or tf_actual.basis.y.dot(ultima_tf_ganchillo.basis.y) < 0.9996
+			or tf_actual.basis.x.dot(ultima_tf_ganchillo.basis.x) < 0.9996
 		)
 		if ovillo_movido or gancho_movido:
 			ultima_pos_ovillo = ancla_actual
 			ultima_tf_ganchillo = tf_actual
+			_malla_sucia = true
+
+		if _malla_sucia and (_tiempo_malla >= 0.040 or estado_hilo not in [EstadoHilo.CADENETA, EstadoHilo.PUNTO_BAJO]):
+			_malla_sucia = false
+			_tiempo_malla = 0.0
 			if estado_hilo == EstadoHilo.CADENETA:
 				_reconstruir_cadeneta()
 			elif estado_hilo == EstadoHilo.PUNTO_BAJO:
@@ -167,6 +179,10 @@ func _process(delta: float) -> void:
 		puntos[0] = ancla_actual
 		if estado_hilo == EstadoHilo.LIBRE:
 			_relajar_cadena(delta)
+			_aplicar_ruta_enhebrado()
+		_actualizar_malla()
+	elif estado_hilo == EstadoHilo.LIBRE and (enhebrado_menique_fijo or enhebrado_anular_fijo or enhebrado_indice_fijo):
+		_aplicar_ruta_enhebrado()
 		_actualizar_malla()
 
 
@@ -193,6 +209,9 @@ func reiniciar() -> void:
 	angulo_dedo_acumulado = 0.0
 	vec_dedo_anterior = Vector3.ZERO
 	tiene_dedos_izq = false
+	enhebrado_menique_fijo = false
+	enhebrado_anular_fijo = false
+	enhebrado_indice_fijo = false
 	if punta_visual:
 		punta_visual.visible = true
 	_inicializar_puntos()
@@ -304,8 +323,8 @@ func evaluar_enrollado_en_dedo(pos_dedo_mundo: Vector3, eje_dedo_mundo: Vector3,
 			angulo_dedo_acumulado += clampf(d_ang, -0.45, 0.45)
 		vec_dedo_anterior = perp
 
-	progreso_trazo_lazo = clampf(absf(angulo_dedo_acumulado) / 2.9, 0.0, 1.0)
-	if absf(angulo_dedo_acumulado) >= 2.9:
+	progreso_trazo_lazo = clampf(absf(angulo_dedo_acumulado) / 2.1, 0.0, 1.0)
+	if absf(angulo_dedo_acumulado) >= 2.1:
 		estado_hilo = EstadoHilo.LAZO_FORMADO
 		lazo_en_dedo = true
 		centro_lazo_local = centro_dedo_local
@@ -326,10 +345,10 @@ func _reconstruir_lazo_en_dedo() -> void:
 		var ang: float = float(i) / 16.0 * TAU
 		lazo_puntos.append(centro_dedo_local + (u * cos(ang) + v * sin(ang)) * radio_lazo_real)
 
-	var nuevos: Array[Vector3] = [_calcular_ancla_ovillo()]
-	nuevos.append_array(lazo_puntos)
-	nuevos.append(centro_dedo_local - u * (radio_lazo_real + 0.025) + Vector3(0.0, -0.04, 0.02))
-	puntos = nuevos
+	tramos_extra = [lazo_puntos]
+	var entrada_lazo: Vector3 = centro_dedo_local - u * radio_lazo_real
+	var cola: Vector3 = entrada_lazo + Vector3(0.0, -0.045, 0.025)
+	puntos = [_calcular_ancla_ovillo(), entrada_lazo, cola]
 
 
 func mover_punta_global(pos_mundo: Vector3) -> void:
@@ -345,6 +364,7 @@ func mover_punta_global(pos_mundo: Vector3) -> void:
 			ultima_pos_ovillo = puntos[0]
 			puntos[puntos.size() - 1] = destino_local
 			_relajar_cadena(get_process_delta_time())
+			_aplicar_ruta_enhebrado()
 
 		EstadoHilo.TRAZANDO_LAZO:
 			_actualizar_trazo_lazo(destino_local)
@@ -364,6 +384,21 @@ func mover_punta_global(pos_mundo: Vector3) -> void:
 			else:
 				_reconstruir_cadeneta()
 
+	_actualizar_malla()
+
+
+func soltar_trabajo_en_mesa() -> void:
+	arrastrando = false
+	usando_tension_manual = false
+	tiene_dedos_izq = false
+	ganchillo_objetivo = null
+	if punta_visual:
+		punta_visual.visible = false
+	if estado_hilo == EstadoHilo.PUNTO_BAJO:
+		ultimo_pb_base_renderizado = -1
+		_reconstruir_punto_bajo()
+	elif estado_hilo == EstadoHilo.CADENETA:
+		_reconstruir_cadeneta()
 	_actualizar_malla()
 
 
@@ -482,6 +517,57 @@ func punto_dentro_de_lazo(pos_mundo: Vector3) -> bool:
 	return dist_xz <= maxf(radio_lazo_real * 0.95, 0.075) and dist_y <= 0.075
 
 
+func actualizar_guia_enhebrado(
+	menique_ok: bool,
+	anular_ok: bool,
+	indice_ok: bool,
+	pos_menique_mundo: Vector3,
+	pos_anular_mundo: Vector3,
+	pos_indice_mundo: Vector3
+) -> void:
+	enhebrado_menique_fijo = menique_ok
+	enhebrado_anular_fijo = anular_ok
+	enhebrado_indice_fijo = indice_ok
+	if pos_menique_mundo != Vector3.ZERO:
+		pos_menique_izq_local = _limitar_sobre_mesa(to_local(pos_menique_mundo))
+	if pos_anular_mundo != Vector3.ZERO:
+		pos_anular_izq_local = _limitar_sobre_mesa(to_local(pos_anular_mundo))
+	if pos_indice_mundo != Vector3.ZERO:
+		pos_indice_izq_local = _limitar_sobre_mesa(to_local(pos_indice_mundo))
+	if estado_hilo == EstadoHilo.LIBRE:
+		_aplicar_ruta_enhebrado()
+		_actualizar_malla()
+
+
+func _aplicar_ruta_enhebrado() -> void:
+	if puntos.size() < CANTIDAD_PUNTOS:
+		return
+	if not (enhebrado_menique_fijo or enhebrado_anular_fijo or enhebrado_indice_fijo):
+		return
+
+	var ancla: Vector3 = _calcular_ancla_ovillo()
+	var ruta: Array[Vector3] = [ancla]
+	if enhebrado_menique_fijo:
+		ruta.append(pos_menique_izq_local)
+	if enhebrado_anular_fijo:
+		ruta.append(pos_anular_izq_local)
+	if enhebrado_indice_fijo:
+		ruta.append(pos_indice_izq_local)
+
+	var punta_actual: Vector3 = puntos[puntos.size() - 1]
+	if enhebrado_indice_fijo and not arrastrando:
+		punta_actual = _limitar_sobre_mesa(pos_indice_izq_local + Vector3(0.055, -0.025, 0.025))
+	ruta.append(punta_actual)
+
+	var total_seg: int = ruta.size() - 1
+	for i in range(CANTIDAD_PUNTOS):
+		var u: float = float(i) / float(CANTIDAD_PUNTOS - 1)
+		var pos_f: float = u * float(total_seg)
+		var idx: int = mini(int(pos_f), total_seg - 1)
+		var frac: float = pos_f - float(idx)
+		puntos[i] = ruta[idx].lerp(ruta[idx + 1], frac)
+
+
 func actualizar_mano_izquierda_tejer(
 	pos_indice_mundo: Vector3,
 	pos_anular_mundo: Vector3,
@@ -490,35 +576,36 @@ func actualizar_mano_izquierda_tejer(
 	pos_pulgar_mundo: Vector3 = Vector3.ZERO,
 	pos_palma_mundo: Vector3 = Vector3.ZERO
 ) -> void:
+	var prev_activa: bool = tiene_dedos_izq
 	tiene_dedos_izq = activa
-	if not activa:
+	if not activa or pos_indice_mundo == Vector3.ZERO:
 		return
-	pos_indice_izq_local = _limitar_sobre_mesa(to_local(pos_indice_mundo))
-	pos_anular_izq_local = _limitar_sobre_mesa(to_local(pos_anular_mundo))
-	pos_menique_izq_local = (
-		_limitar_sobre_mesa(to_local(pos_menique_mundo))
-		if pos_menique_mundo != Vector3.ZERO
-		else pos_anular_izq_local
+	var nuevo_ind: Vector3 = _sanitizar_punto_trabajo(to_local(pos_indice_mundo))
+	var nuevo_anu: Vector3 = _sanitizar_punto_trabajo(to_local(pos_anular_mundo)) if pos_anular_mundo != Vector3.ZERO else nuevo_ind
+	var nuevo_men: Vector3 = _sanitizar_punto_trabajo(to_local(pos_menique_mundo)) if pos_menique_mundo != Vector3.ZERO else nuevo_anu
+	var movido: bool = (
+		not prev_activa
+		or nuevo_ind.distance_squared_to(pos_indice_izq_local) > 0.000004
+		or nuevo_anu.distance_squared_to(pos_anular_izq_local) > 0.000004
+		or nuevo_men.distance_squared_to(pos_menique_izq_local) > 0.000004
 	)
+	pos_indice_izq_local = nuevo_ind
+	pos_anular_izq_local = nuevo_anu
+	pos_menique_izq_local = nuevo_men
 	pos_palma_izq_local = (
-		_limitar_sobre_mesa(to_local(pos_palma_mundo))
+		_sanitizar_punto_trabajo(to_local(pos_palma_mundo))
 		if pos_palma_mundo != Vector3.ZERO
 		else pos_anular_izq_local
 	)
 	pos_pulgar_izq_local = (
-		_limitar_sobre_mesa(to_local(pos_pulgar_mundo))
+		_sanitizar_punto_trabajo(to_local(pos_pulgar_mundo))
 		if pos_pulgar_mundo != Vector3.ZERO
 		else pos_indice_izq_local + Vector3(0.0, -0.045, 0.02)
 	)
-	if estado_hilo in [EstadoHilo.CADENETA, EstadoHilo.PUNTO_BAJO]:
+	if movido and estado_hilo in [EstadoHilo.CADENETA, EstadoHilo.PUNTO_BAJO]:
 		if punta_visual:
 			punta_visual.visible = false
-		if estado_hilo == EstadoHilo.PUNTO_BAJO:
-			ultimo_pb_base_renderizado = -1
-			_reconstruir_punto_bajo()
-		else:
-			_reconstruir_cadeneta()
-		_actualizar_malla()
+		_malla_sucia = true
 
 
 func enganchar_con_ganchillo(nodo_ganchillo: Node3D) -> void:
@@ -845,7 +932,7 @@ func _reconstruir_cadeneta() -> void:
 
 	# Lazo activo que se desliza hacia la punta del gancho al pasar la lazada.
 	var offset_desliz: float = lerpf(0.14, 0.192, progreso_jalon_cadeneta) if lazada_en_ganchillo else 0.14
-	var radio_desliz: float = lerpf(0.015, 0.011, progreso_jalon_cadeneta) if lazada_en_ganchillo else 0.014
+	var radio_desliz: float = lerpf(0.020, 0.015, progreso_jalon_cadeneta) if lazada_en_ganchillo else 0.019
 	var centro_desliz: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, offset_desliz, 0.0)))
 	var lazo_activo: Array[Vector3] = []
 	for i in range(17):
@@ -865,20 +952,20 @@ func _reconstruir_cadeneta() -> void:
 	var prof_cad: Vector3 = ancho_cad.cross(dir_cadena).normalized()
 
 	for k in range(cantidad_cadenetas):
-		var centro_eslabon: Vector3 = centro + dir_cadena * (0.024 + float(k) * 0.026)
+		var centro_eslabon: Vector3 = centro + dir_cadena * (0.028 + float(k) * 0.032)
 		var eslabon: Array[Vector3] = []
 		for j in range(13):
 			var ang_e: float = float(j) / 12.0 * TAU
 			var desplazamiento: Vector3 = (
-				ancho_cad * (cos(ang_e) * 0.011)
-				+ dir_cadena * (sin(ang_e) * 0.016)
-				+ prof_cad * (cos(ang_e * 2.0) * 0.003)
+				ancho_cad * (cos(ang_e) * 0.015)
+				+ dir_cadena * (sin(ang_e) * 0.021)
+				+ prof_cad * (cos(ang_e * 2.0) * 0.004)
 			)
 			eslabon.append(centro_eslabon + desplazamiento)
 		tramos_extra.append(eslabon)
 
 	# Colita corta al final de la cadeneta (donde queda el nudo inicial).
-	var base_cola: Vector3 = centro + dir_cadena * (0.016 + float(cantidad_cadenetas) * 0.026)
+	var base_cola: Vector3 = centro + dir_cadena * (0.020 + float(cantidad_cadenetas) * 0.032)
 	var cola: Array[Vector3] = [
 		base_cola,
 		base_cola + dir_cadena * 0.042 + ancho_cad * 0.012,
@@ -1253,6 +1340,14 @@ func _relajar_cadena(delta: float) -> void:
 			puntos[i] = _limitar_sobre_mesa(puntos[i])
 
 
+func _sanitizar_punto_trabajo(punto: Vector3) -> Vector3:
+	var p: Vector3 = _limitar_sobre_mesa(punto)
+	p.x = clampf(p.x, -0.78, 0.78)
+	p.y = clampf(p.y, ALTURA_SUPERFICIE_MESA, 1.48)
+	p.z = clampf(p.z, -2.15, -1.05)
+	return p
+
+
 func _limitar_sobre_mesa(punto: Vector3) -> Vector3:
 	if absf(punto.x) <= 0.80 and punto.z >= -2.25 and punto.z <= -1.35:
 		if punto.y < ALTURA_SUPERFICIE_MESA:
@@ -1295,9 +1390,16 @@ func _actualizar_malla() -> void:
 			malla_base_pb.mesh = null
 
 	if malla_resaltado_pb:
-		var malla_res: Mesh = _construir_malla_desde_tramos(tramos_resaltado_pb, grosor * 1.18) if en_punto_bajo else null
-		malla_resaltado_pb.visible = en_punto_bajo and malla_res != null
-		malla_resaltado_pb.mesh = malla_res
+		if not en_punto_bajo:
+			malla_resaltado_pb.visible = false
+			_ultimo_estado_resaltado_pb = -1
+		else:
+			var clave_res: int = cantidad_puntos_bajos * 2 + (1 if gancho_en_eslabon_pb else 0)
+			if clave_res != _ultimo_estado_resaltado_pb:
+				_ultimo_estado_resaltado_pb = clave_res
+				var malla_res: Mesh = _construir_malla_desde_tramos(tramos_resaltado_pb, grosor * 1.18)
+				malla_resaltado_pb.visible = malla_res != null
+				malla_resaltado_pb.mesh = malla_res
 
 	if etiqueta_pb and not en_punto_bajo:
 		etiqueta_pb.visible = false
