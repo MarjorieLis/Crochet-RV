@@ -398,7 +398,7 @@ func _crear_elementos_ui_3d() -> void:
 		mensaje.width = 760.0
 
 	var barra_raiz := Node3D.new()
-	barra_raiz.position = Vector3(0.0, 1.315, -1.70)
+	barra_raiz.position = Vector3(0.0, 1.365, -1.68)
 	estacion.add_child(barra_raiz)
 
 	var mat_fondo := StandardMaterial3D.new()
@@ -563,11 +563,11 @@ func _crear_elementos_ui_3d() -> void:
 		estacion.add_child(nodo_t)
 		trayectoria_nodos.append(nodo_t)
 
-	# Consola limpia de 3 botones en la esquina delantera derecha de la mesa.
+	# Consola limpia de 3 botones en la esquina delantera derecha de la mesa, dentro del campo visual.
 	var panel_botones := Node3D.new()
-	panel_botones.position = Vector3(0.58, 0.86, -1.36)
-	panel_botones.rotation = Vector3(-0.56, -0.26, 0.0)
-	panel_botones.scale = Vector3(0.76, 0.76, 0.76)
+	panel_botones.position = Vector3(0.47, 0.87, -1.36)
+	panel_botones.rotation = Vector3(-0.52, -0.24, 0.0)
+	panel_botones.scale = Vector3(0.72, 0.72, 0.72)
 	estacion.add_child(panel_botones)
 
 	var mat_base_panel := StandardMaterial3D.new()
@@ -586,11 +586,11 @@ func _crear_elementos_ui_3d() -> void:
 	boton_resumen_xr = _crear_boton_3d(panel_botones, "Resumen", Vector3(0.178, 0.0, 0.004), Color(0.58, 0.36, 0.78, 1.0), 0.155)
 	etiqueta_demo_xr = boton_demo_xr.get_child(0) as Label3D
 
-	# Selector de etapas en la esquina delantera izquierda de la mesa.
+	# Selector de etapas en la esquina delantera izquierda de la mesa, dentro del campo visual.
 	var panel_lecciones := Node3D.new()
-	panel_lecciones.position = Vector3(-0.58, 0.86, -1.36)
-	panel_lecciones.rotation = Vector3(-0.56, 0.28, 0.0)
-	panel_lecciones.scale = Vector3(0.76, 0.76, 0.76)
+	panel_lecciones.position = Vector3(-0.47, 0.87, -1.36)
+	panel_lecciones.rotation = Vector3(-0.52, 0.24, 0.0)
+	panel_lecciones.scale = Vector3(0.72, 0.72, 0.72)
 	estacion.add_child(panel_lecciones)
 
 	var malla_base_lecc := BoxMesh.new()
@@ -606,11 +606,11 @@ func _crear_elementos_ui_3d() -> void:
 	boton_cadeneta_xr = _crear_boton_3d(panel_lecciones, "2. Cadeneta", Vector3(-0.11, -0.042, 0.004), Color(0.26, 0.44, 0.72, 1.0))
 	boton_pb_xr = _crear_boton_3d(panel_lecciones, "3. P. Bajo", Vector3(0.11, -0.042, 0.004), Color(0.26, 0.44, 0.72, 1.0))
 
-	# Selector compacto de color de lana elevado sobre el lateral izquierdo, sin quedar tapado por las etapas.
+	# Selector compacto de color de lana elevado sobre el lateral izquierdo, dentro del campo visual.
 	var panel_colores := Node3D.new()
-	panel_colores.position = Vector3(-0.62, 1.03, -1.44)
-	panel_colores.rotation = Vector3(-0.22, 0.30, 0.0)
-	panel_colores.scale = Vector3(0.78, 0.78, 0.78)
+	panel_colores.position = Vector3(-0.50, 1.03, -1.44)
+	panel_colores.rotation = Vector3(-0.20, 0.26, 0.0)
+	panel_colores.scale = Vector3(0.72, 0.72, 0.72)
 	estacion.add_child(panel_colores)
 
 	var malla_base_col := BoxMesh.new()
@@ -913,7 +913,7 @@ func _limpiar_texto_voz(texto: String) -> String:
 
 func _crear_bandeja_recompensas() -> void:
 	bandeja_recompensas = Node3D.new()
-	bandeja_recompensas.position = Vector3(0.62, 1.18, -1.62)
+	bandeja_recompensas.position = Vector3(0.56, 1.24, -1.62)
 	bandeja_recompensas.rotation = Vector3(0.0, -0.22, 0.0)
 	estacion.add_child(bandeja_recompensas)
 
@@ -944,7 +944,8 @@ func _crear_bandeja_recompensas() -> void:
 	trofeos_etapa.clear()
 	for d in defs:
 		var trofeo: Node3D = _crear_trofeo_crochet(d["clave"], d["color"])
-		trofeo.position = Vector3(d["x"], 0.036, 0.0)
+		trofeo.position = Vector3(d["x"], 0.042, 0.0)
+		trofeo.scale = Vector3(1.45, 1.45, 1.45)
 		trofeo.visible = false
 		bandeja_recompensas.add_child(trofeo)
 		trofeos_etapa[d["clave"]] = trofeo
@@ -1066,11 +1067,15 @@ func _crear_ambientacion_taller() -> void:
 		env.background_mode = Environment.BG_SKY
 		env.sky = cielo
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_energy = 0.45
+		env.ambient_light_energy = 0.30
 		var world_env := WorldEnvironment.new()
 		world_env.name = "EntornoTaller"
 		world_env.environment = env
 		add_child(world_env)
+
+	var luz_dir := get_node_or_null("LuzPrueba") as DirectionalLight3D
+	if luz_dir:
+		luz_dir.light_energy = 0.72
 
 	# Piso cálido + alfombra circular pastel.
 	var mat_piso := StandardMaterial3D.new()
@@ -1097,10 +1102,10 @@ func _crear_ambientacion_taller() -> void:
 	alfombra.position = Vector3(0.0, 0.046, -1.75)
 	estacion.add_child(alfombra)
 
-	# Tapete cálido crema-durazno sobre la mesa para dar máximo contraste a los aros azules y lanas.
+	# Tapete cálido arena-durazno mate sobre la mesa para evitar brillo quemado y dar máximo contraste a la lana.
 	var mat_tapete := StandardMaterial3D.new()
-	mat_tapete.albedo_color = Color(0.95, 0.88, 0.80, 1.0)
-	mat_tapete.roughness = 0.90
+	mat_tapete.albedo_color = Color(0.84, 0.76, 0.66, 1.0)
+	mat_tapete.roughness = 0.96
 	var malla_tapete := BoxMesh.new()
 	malla_tapete.size = Vector3(1.36, 0.008, 0.72)
 	var tapete := MeshInstance3D.new()
