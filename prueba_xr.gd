@@ -181,6 +181,15 @@ var aro_enhebrado_2: MeshInstance3D
 var aro_enhebrado_3: MeshInstance3D
 var bandeja_recompensas: Node3D
 var trofeos_etapa: Dictionary = {}
+var panel_guia_postura: Node3D
+var mat_guia_postura: StandardMaterial3D
+var etiqueta_guia_postura: Label3D
+var etiqueta_objetivo_3d: Label3D
+var tex_guia_postura_1: Texture2D
+var tex_guia_postura_2: Texture2D
+var tex_guia_postura_3: Texture2D
+var ultimo_subpaso_guia_postura: int = -1
+var pausa_post_enganche: float = 0.0
 
 
 func _notification(what: int) -> void:
@@ -232,6 +241,7 @@ func _ready() -> void:
 				break
 
 	_crear_elementos_ui_3d()
+	_crear_guia_visual_postura()
 	_actualizar_ui_paso()
 	_hablar_ovillin("¡Hola! Soy Ovillín. Toma el ganchillo con tu mano derecha y lleva el anillo dorado de tu índice izquierdo al aro brillante sobre la lana.")
 
@@ -297,6 +307,7 @@ func _process(delta: float) -> void:
 		pieza_recompensa.rotation.y += delta * 0.55
 	_actualizar_anillo_guiahilo()
 	_actualizar_ovillin(delta)
+	_actualizar_guia_visual_postura()
 
 	_tiempo_ui += delta
 	if _tiempo_ui >= 0.20:
@@ -1044,6 +1055,131 @@ func _crear_trofeo_crochet(clave: String, color: Color) -> Node3D:
 				flor.add_child(pet)
 
 	return raiz
+
+
+func _crear_guia_visual_postura() -> void:
+	if estacion == null:
+		return
+	tex_guia_postura_1 = ResourceLoader.load("res://assets/guias/guia_postura_1.png") as Texture2D
+	tex_guia_postura_2 = ResourceLoader.load("res://assets/guias/guia_postura_2.png") as Texture2D
+	tex_guia_postura_3 = ResourceLoader.load("res://assets/guias/guia_postura_3.png") as Texture2D
+
+	panel_guia_postura = Node3D.new()
+	panel_guia_postura.name = "PanelGuiaPostura"
+	panel_guia_postura.position = Vector3(0.05, 0.96, -1.78)
+	estacion.add_child(panel_guia_postura)
+
+	var mat_borde := StandardMaterial3D.new()
+	mat_borde.albedo_color = Color(0.46, 0.56, 0.92, 0.95)
+	mat_borde.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var borde := MeshInstance3D.new()
+	var box_b := BoxMesh.new()
+	box_b.size = Vector3(0.39, 0.35, 0.008)
+	borde.mesh = box_b
+	borde.material_override = mat_borde
+	borde.position = Vector3(0.0, 0.0, -0.012)
+	panel_guia_postura.add_child(borde)
+
+	var mat_fondo := StandardMaterial3D.new()
+	mat_fondo.albedo_color = Color(0.102, 0.118, 0.180, 0.96)
+	mat_fondo.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var fondo := MeshInstance3D.new()
+	var box_f := BoxMesh.new()
+	box_f.size = Vector3(0.376, 0.336, 0.010)
+	fondo.mesh = box_f
+	fondo.material_override = mat_fondo
+	fondo.position = Vector3(0.0, 0.0, -0.007)
+	panel_guia_postura.add_child(fondo)
+
+	mat_guia_postura = StandardMaterial3D.new()
+	mat_guia_postura.albedo_texture = tex_guia_postura_1
+	mat_guia_postura.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var lamina := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.34, 0.255)
+	lamina.mesh = quad
+	lamina.material_override = mat_guia_postura
+	lamina.position = Vector3(0.0, 0.030, 0.001)
+	panel_guia_postura.add_child(lamina)
+
+	etiqueta_guia_postura = Label3D.new()
+	etiqueta_guia_postura.text = "▶ 1. Ganchillo   ○ 2. Anillo   ○ 3. Tensar"
+	etiqueta_guia_postura.position = Vector3(0.0, -0.128, 0.003)
+	etiqueta_guia_postura.font_size = 18
+	etiqueta_guia_postura.pixel_size = 0.00086
+	etiqueta_guia_postura.modulate = Color(1.0, 0.95, 0.78, 1.0)
+	etiqueta_guia_postura.outline_size = 4
+	panel_guia_postura.add_child(etiqueta_guia_postura)
+
+	etiqueta_objetivo_3d = Label3D.new()
+	etiqueta_objetivo_3d.name = "EtiquetaObjetivo3D"
+	etiqueta_objetivo_3d.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	etiqueta_objetivo_3d.no_depth_test = true
+	etiqueta_objetivo_3d.font_size = 24
+	etiqueta_objetivo_3d.pixel_size = 0.00095
+	etiqueta_objetivo_3d.outline_size = 6
+	etiqueta_objetivo_3d.visible = false
+	add_child(etiqueta_objetivo_3d)
+
+
+func _actualizar_guia_visual_postura() -> void:
+	if panel_guia_postura == null or etiqueta_objetivo_3d == null:
+		return
+	var mostrar_postura: bool = (
+		leccion_activa == LeccionActiva.POSTURA
+		and paso_postura != PasoPostura.COMPLETADO
+		and not modo_demo
+		and not mostrando_resumen
+		and not mostrando_transicion
+	)
+	panel_guia_postura.visible = mostrar_postura
+	etiqueta_objetivo_3d.visible = mostrar_postura
+	if not mostrar_postura:
+		ultimo_subpaso_guia_postura = -1
+		return
+
+	var gancho_ok_g: bool = mano_der["agarrando"] == "ganchillo"
+	var subpaso: int = 1 if not gancho_ok_g else (2 if not enhebrado_menique_ok else 3)
+
+	if subpaso != ultimo_subpaso_guia_postura:
+		ultimo_subpaso_guia_postura = subpaso
+		if mat_guia_postura:
+			if subpaso == 1 and tex_guia_postura_1:
+				mat_guia_postura.albedo_texture = tex_guia_postura_1
+			elif subpaso == 2 and tex_guia_postura_2:
+				mat_guia_postura.albedo_texture = tex_guia_postura_2
+			elif subpaso == 3 and tex_guia_postura_3:
+				mat_guia_postura.albedo_texture = tex_guia_postura_3
+		if etiqueta_guia_postura:
+			if subpaso == 1:
+				etiqueta_guia_postura.text = "▶ 1. Ganchillo   ○ 2. Anillo   ○ 3. Tensar"
+			elif subpaso == 2:
+				etiqueta_guia_postura.text = "✓ 1. Ganchillo   ▶ 2. Anillo   ○ 3. Tensar"
+			else:
+				etiqueta_guia_postura.text = "✓ 1. Ganchillo   ✓ 2. Anillo   ▶ 3. Tensar"
+
+	var bob: float = sin(tiempo_anim * 4.5) * 0.008
+	if subpaso == 1:
+		etiqueta_objetivo_3d.text = "1. Toma el mango aquí ↓"
+		etiqueta_objetivo_3d.modulate = Color(1.0, 0.90, 0.42, 1.0)
+		etiqueta_objetivo_3d.global_position = ganchillo.to_global(Vector3(0.0, -0.035, 0.0)) + Vector3(0.0, 0.068 + bob, 0.0)
+	elif subpaso == 2 and hilo_xr:
+		var centro_h: Vector3 = ovillo.global_position.lerp(hilo_xr.obtener_punta_global(), 0.52)
+		etiqueta_objetivo_3d.text = "2. Toca aquí con tu anillo ↓"
+		etiqueta_objetivo_3d.modulate = Color(0.45, 0.94, 1.0, 1.0)
+		etiqueta_objetivo_3d.global_position = centro_h + Vector3(0.0, 0.064 + bob, 0.0)
+	else:
+		var p_ind_etq: Vector3 = mano_izq.get("punta_indice", ovillo.global_position + Vector3(0.08, 0.10, 0.08))
+		if pausa_post_enganche > 0.0:
+			etiqueta_objetivo_3d.text = "¡Bien enganchado! Ahora sube tu índice ↑"
+			etiqueta_objetivo_3d.modulate = Color(0.55, 1.0, 0.72, 1.0)
+		elif enhebrado_indice_ok:
+			etiqueta_objetivo_3d.text = "¡Perfecto! Mantén así ✓"
+			etiqueta_objetivo_3d.modulate = Color(0.42, 1.0, 0.62, 1.0)
+		else:
+			etiqueta_objetivo_3d.text = "3. Sube tu índice ↑"
+			etiqueta_objetivo_3d.modulate = Color(0.52, 0.98, 0.68, 1.0)
+		etiqueta_objetivo_3d.global_position = p_ind_etq + Vector3(0.0, 0.090 + bob, 0.0)
 
 
 func _desbloquear_recompensa(clave_etapa: String) -> void:
@@ -1868,13 +2004,19 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 			enhebrado_menique_ok = true
 			enhebrado_anular_ok = true
 			altura_enganche_izq = p_ind.y
+			pausa_post_enganche = 1.05 if leccion_activa == LeccionActiva.POSTURA else 0.35
 			if sonido_xr:
-				sonido_xr.reproducir_clic()
+				sonido_xr.reproducir_paso()
 			_actualizar_ui_paso()
 		return false
 
 	if leccion_activa == LeccionActiva.POSTURA:
 		hilo_xr.actualizar_guia_enhebrado(false, false, true, Vector3.ZERO, Vector3.ZERO, p_ind, p_pal)
+
+	if pausa_post_enganche > 0.0:
+		pausa_post_enganche = maxf(0.0, pausa_post_enganche - delta)
+		altura_enganche_izq = minf(altura_enganche_izq, p_ind.y)
+		return false
 
 	# Paso B: levantar el dedo índice izquierdo para tensar la hebra.
 	var subio_indice: bool = (altura_enganche_izq > 0.0 and p_ind.y >= altura_enganche_izq + 0.040) or p_ind.y >= 0.90
@@ -1894,7 +2036,7 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 func _evaluar_paso_postura(delta: float) -> void:
 	match paso_postura:
 		PasoPostura.ENHEBRAR_DEDOS, PasoPostura.SOSTENER_HERRAMIENTAS:
-			if _evaluar_enganche_mano_izquierda(delta, 0.85):
+			if _evaluar_enganche_mano_izquierda(delta, 1.10):
 				paso_postura = PasoPostura.COMPLETADO
 				var est_post: int = progreso_xr.registrar_etapa_completada("postura") if progreso_xr else 3
 				_desbloquear_recompensa("postura")
@@ -2189,6 +2331,7 @@ func _continuar_a_cadeneta() -> void:
 	enhebrado_anular_ok = false
 	enhebrado_indice_ok = false
 	altura_enganche_izq = -1.0
+	pausa_post_enganche = 0.0
 	tiempo_postura_estable = 0.0
 	_reiniciar_vuelta_lazada()
 	if progreso_xr:
@@ -2253,6 +2396,7 @@ func _reiniciar_leccion() -> void:
 		enhebrado_anular_ok = false
 		enhebrado_indice_ok = false
 		altura_enganche_izq = -1.0
+		pausa_post_enganche = 0.0
 		if hilo_xr:
 			hilo_xr.reiniciar()
 	elif leccion_activa == LeccionActiva.PUNTO_BAJO:
@@ -2265,6 +2409,7 @@ func _reiniciar_leccion() -> void:
 		enhebrado_anular_ok = false
 		enhebrado_indice_ok = false
 		altura_enganche_izq = -1.0
+		pausa_post_enganche = 0.0
 		if hilo_xr:
 			hilo_xr.iniciar_modo_cadeneta(ganchillo)
 	else:
