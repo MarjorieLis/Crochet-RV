@@ -181,11 +181,6 @@ var aro_enhebrado_2: MeshInstance3D
 var aro_enhebrado_3: MeshInstance3D
 var bandeja_recompensas: Node3D
 var trofeos_etapa: Dictionary = {}
-var pantalla_bienvenida_3d: Node3D
-var mat_bienvenida_img: StandardMaterial3D
-var mat_bienvenida_marco: StandardMaterial3D
-var tiempo_bienvenida: float = 0.0
-const DURACION_BIENVENIDA: float = 3.2
 
 
 func _notification(what: int) -> void:
@@ -237,7 +232,6 @@ func _ready() -> void:
 				break
 
 	_crear_elementos_ui_3d()
-	_crear_pantalla_bienvenida_3d()
 	_actualizar_ui_paso()
 	_hablar_ovillin("¡Hola! Soy Ovillín. Toma el ganchillo con tu mano derecha y lleva el anillo dorado de tu índice izquierdo al aro brillante sobre la lana.")
 
@@ -299,8 +293,6 @@ func _process(delta: float) -> void:
 
 	if tiempo_celebracion > 0.0:
 		_actualizar_celebracion(delta)
-	if tiempo_bienvenida > 0.0:
-		_actualizar_pantalla_bienvenida_3d(delta)
 	if pieza_recompensa and pieza_recompensa.visible:
 		pieza_recompensa.rotation.y += delta * 0.55
 	_actualizar_anillo_guiahilo()
@@ -1052,62 +1044,6 @@ func _crear_trofeo_crochet(clave: String, color: Color) -> Node3D:
 				flor.add_child(pet)
 
 	return raiz
-
-
-func _crear_pantalla_bienvenida_3d() -> void:
-	if estacion == null:
-		return
-	var tex: Texture2D = ResourceLoader.load("res://assets/branding/splash_crochet_rv.png") as Texture2D
-	if tex == null:
-		return
-
-	pantalla_bienvenida_3d = Node3D.new()
-	pantalla_bienvenida_3d.name = "PantallaBienvenida3D"
-	pantalla_bienvenida_3d.position = Vector3(0.0, 1.14, -1.16)
-	estacion.add_child(pantalla_bienvenida_3d)
-
-	mat_bienvenida_marco = StandardMaterial3D.new()
-	mat_bienvenida_marco.albedo_color = Color(0.118, 0.102, 0.169, 0.96)
-	mat_bienvenida_marco.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat_bienvenida_marco.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	var marco := MeshInstance3D.new()
-	var box_m := BoxMesh.new()
-	box_m.size = Vector3(1.16, 0.67, 0.014)
-	marco.mesh = box_m
-	marco.material_override = mat_bienvenida_marco
-	marco.position = Vector3(0.0, 0.0, -0.010)
-	pantalla_bienvenida_3d.add_child(marco)
-
-	mat_bienvenida_img = StandardMaterial3D.new()
-	mat_bienvenida_img.albedo_texture = tex
-	mat_bienvenida_img.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
-	mat_bienvenida_img.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat_bienvenida_img.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	var imagen := MeshInstance3D.new()
-	var quad := QuadMesh.new()
-	quad.size = Vector2(1.12, 0.63)
-	imagen.mesh = quad
-	imagen.material_override = mat_bienvenida_img
-	pantalla_bienvenida_3d.add_child(imagen)
-
-	tiempo_bienvenida = DURACION_BIENVENIDA
-
-
-func _actualizar_pantalla_bienvenida_3d(delta: float) -> void:
-	if pantalla_bienvenida_3d == null:
-		tiempo_bienvenida = 0.0
-		return
-	tiempo_bienvenida -= delta
-	if tiempo_bienvenida <= 0.0:
-		pantalla_bienvenida_3d.queue_free()
-		pantalla_bienvenida_3d = null
-		return
-	if tiempo_bienvenida < 0.65:
-		var alfa: float = clampf(tiempo_bienvenida / 0.65, 0.0, 1.0)
-		if mat_bienvenida_img:
-			mat_bienvenida_img.albedo_color.a = alfa
-		if mat_bienvenida_marco:
-			mat_bienvenida_marco.albedo_color.a = alfa * 0.96
 
 
 func _desbloquear_recompensa(clave_etapa: String) -> void:
