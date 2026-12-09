@@ -652,12 +652,15 @@ func _aplicar_ruta_enhebrado() -> void:
 		return
 
 	var ancla: Vector3 = _calcular_ancla_ovillo()
-	# Desplazamientos hacia la cara visible (palma/arriba) para que la lana nunca se hunda dentro de los dedos.
+	# Desplazamientos hacia la cara visible (palma/arriba) para que la lana pase por el centro del anillo del índice.
 	var p_men_vis: Vector3 = pos_menique_izq_local + Vector3(0.0, -0.008, 0.018)
 	var p_anu_vis: Vector3 = pos_anular_izq_local + Vector3(0.0, 0.002, 0.020)
-	var p_ind_vis: Vector3 = pos_indice_izq_local + Vector3(0.0, 0.015, 0.012)
-	var caida_ovillo: Vector3 = ancla.lerp(p_men_vis, 0.5)
-	caida_ovillo.y = maxf(ALTURA_SUPERFICIE_MESA, caida_ovillo.y - 0.045)
+	var p_ind_vis: Vector3 = pos_indice_izq_local + Vector3(0.0, 0.010, 0.006)
+	var primer_destino: Vector3 = (
+		p_men_vis if enhebrado_menique_fijo else (p_anu_vis if enhebrado_anular_fijo else p_ind_vis)
+	)
+	var caida_ovillo: Vector3 = ancla.lerp(primer_destino, 0.5)
+	caida_ovillo.y = maxf(ALTURA_SUPERFICIE_MESA, caida_ovillo.y - 0.038)
 
 	var ruta: Array[Vector3] = [ancla, caida_ovillo]
 	if enhebrado_menique_fijo:
