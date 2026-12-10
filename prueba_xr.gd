@@ -181,15 +181,11 @@ var aro_enhebrado_2: MeshInstance3D
 var aro_enhebrado_3: MeshInstance3D
 var bandeja_recompensas: Node3D
 var trofeos_etapa: Dictionary = {}
-var panel_guia_postura: Node3D
-var mat_guia_postura: StandardMaterial3D
-var etiqueta_guia_postura: Label3D
 var etiqueta_objetivo_3d: Label3D
-var tex_guia_postura_1: Texture2D
-var tex_guia_postura_2: Texture2D
-var tex_guia_postura_3: Texture2D
-var ultimo_subpaso_guia_postura: int = -1
 var pausa_post_enganche: float = 0.0
+var reproductor_voz_ovillin: AudioStreamPlayer
+var voces_ovillin: Dictionary = {}
+var ultimo_clip_ovillin: String = ""
 
 
 func _notification(what: int) -> void:
@@ -228,6 +224,11 @@ func _ready() -> void:
 
 	sonido_xr = SonidoXR.new()
 	add_child(sonido_xr)
+
+	reproductor_voz_ovillin = AudioStreamPlayer.new()
+	reproductor_voz_ovillin.volume_db = 2.0
+	add_child(reproductor_voz_ovillin)
+	_cargar_voces_ovillin()
 
 	progreso_xr = ProgresoXR.new()
 
@@ -868,7 +869,10 @@ func _actualizar_ovillin(delta: float) -> void:
 		return
 	tiempo_anim_ovillin += delta
 	var rebote: float = sin(tiempo_anim_ovillin * 2.4) * 0.008
-	var hablando: bool = (not voz_es_id.is_empty()) and DisplayServer.tts_is_speaking()
+	var hablando: bool = (
+		(reproductor_voz_ovillin != null and reproductor_voz_ovillin.playing)
+		or ((not voz_es_id.is_empty()) and DisplayServer.tts_is_speaking())
+	)
 	if hablando:
 		rebote = absf(sin(tiempo_anim_ovillin * 8.0)) * 0.016
 	ovillin_raiz.position.y = 1.14 + rebote
@@ -888,7 +892,72 @@ func _actualizar_ovillin(delta: float) -> void:
 		if not ultimo_texto_hablado.is_empty():
 			var repetir: String = ultimo_texto_hablado
 			ultimo_texto_hablado = ""
+			ultimo_clip_ovillin = ""
 			_hablar_ovillin(repetir)
+
+
+func _cargar_voces_ovillin() -> void:
+	voces_ovillin.clear()
+	var claves: Array[String] = [
+		"bienvenida", "postura_ganchillo", "postura_anillo", "postura_tensar", "postura_mantener",
+		"nudo_estirar", "nudo_lazo", "nudo_meter", "nudo_enganchar", "nudo_sacar", "nudo_ajustar",
+		"cadeneta_lazada", "cadeneta_pasar",
+		"pb_entrar", "pb_lazada1", "pb_sacar1", "pb_lazada2", "pb_cerrar",
+		"recompensa", "completado",
+	]
+	for k in claves:
+		var ruta: String = "res://assets/voz/%s.wav" % k
+		if ResourceLoader.exists(ruta):
+			var stream := ResourceLoader.load(ruta) as AudioStream
+			if stream:
+				voces_ovillin[k] = stream
+
+
+func _resolver_clave_voz_ovillin(limpio: String) -> String:
+	var t: String = limpio.to_lower()
+	if t.contains("hola") and t.contains("ovill"):
+		return "bienvenida"
+	if t.contains("ganaste una recompensa"):
+		return "recompensa"
+	if t.contains("mira tu pieza 3d"):
+		return "completado"
+	if t.contains("demo 3d"):
+		return ""
+	if t.contains("toma el ganchillo") or t.contains("primero toma el ganchillo"):
+		return "postura_ganchillo"
+	if t.contains("anillo guía-hilo") and t.contains("acerca"):
+		return "postura_anillo"
+	if t.contains("levanta tu") or t.contains("tensa con tu índice"):
+		return "postura_tensar"
+	if t.contains("mantén la tensión") or t.contains("hebra lista en el anillo"):
+		return "postura_mantener"
+	if t.contains("lleva la lana") and t.contains("índice"):
+		return "nudo_estirar"
+	if t.contains("orejita") and t.contains("rodeando"):
+		return "nudo_lazo"
+	if t.contains("introdúcelo por el centro"):
+		return "nudo_meter"
+	if t.contains("engancha la hebra"):
+		return "nudo_enganchar"
+	if t.contains("saca esa hebra"):
+		return "nudo_sacar"
+	if t.contains("ajusta el nudo"):
+		return "nudo_ajustar"
+	if t.contains("lazada (yarn over)"):
+		return "cadeneta_lazada"
+	if t.contains("pasa la lazada"):
+		return "cadeneta_pasar"
+	if t.contains("mete por la cadena"):
+		return "pb_entrar"
+	if t.contains("toma lazada detrás"):
+		return "pb_lazada1"
+	if t.contains("jala por la cadena"):
+		return "pb_sacar1"
+	if t.contains("toma lazada de nuevo"):
+		return "pb_lazada2"
+	if t.contains("pasa por los 2 orificios"):
+		return "pb_cerrar"
+	return ""
 
 
 func _hablar_ovillin(texto: String) -> void:
@@ -898,6 +967,16 @@ func _hablar_ovillin(texto: String) -> void:
 	ultimo_texto_hablado = limpio
 	if ovillin_globo:
 		ovillin_globo.text = "Ovillín: " + limpio
+
+	var clave_clip: String = _resolver_clave_voz_ovillin(limpio)
+	if not clave_clip.is_empty() and voces_ovillin.has(clave_clip):
+		if clave_clip != ultimo_clip_ovillin and reproductor_voz_ovillin:
+			ultimo_clip_ovillin = clave_clip
+			reproductor_voz_ovillin.stop()
+			reproductor_voz_ovillin.stream = voces_ovillin[clave_clip]
+			reproductor_voz_ovillin.play()
+		return
+
 	if not voz_es_id.is_empty():
 		DisplayServer.tts_stop()
 		DisplayServer.tts_speak(limpio, voz_es_id, 55, 1.05, 0.92)
@@ -1058,60 +1137,6 @@ func _crear_trofeo_crochet(clave: String, color: Color) -> Node3D:
 
 
 func _crear_guia_visual_postura() -> void:
-	if estacion == null:
-		return
-	tex_guia_postura_1 = ResourceLoader.load("res://assets/guias/guia_postura_1.png") as Texture2D
-	tex_guia_postura_2 = ResourceLoader.load("res://assets/guias/guia_postura_2.png") as Texture2D
-	tex_guia_postura_3 = ResourceLoader.load("res://assets/guias/guia_postura_3.png") as Texture2D
-
-	panel_guia_postura = Node3D.new()
-	panel_guia_postura.name = "PanelGuiaPostura"
-	panel_guia_postura.position = Vector3(0.14, 0.935, -1.78)
-	panel_guia_postura.scale = Vector3(0.88, 0.88, 0.88)
-	estacion.add_child(panel_guia_postura)
-
-	var mat_borde := StandardMaterial3D.new()
-	mat_borde.albedo_color = Color(0.46, 0.56, 0.92, 0.95)
-	mat_borde.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var borde := MeshInstance3D.new()
-	var box_b := BoxMesh.new()
-	box_b.size = Vector3(0.39, 0.35, 0.008)
-	borde.mesh = box_b
-	borde.material_override = mat_borde
-	borde.position = Vector3(0.0, 0.0, -0.012)
-	panel_guia_postura.add_child(borde)
-
-	var mat_fondo := StandardMaterial3D.new()
-	mat_fondo.albedo_color = Color(0.102, 0.118, 0.180, 0.96)
-	mat_fondo.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var fondo := MeshInstance3D.new()
-	var box_f := BoxMesh.new()
-	box_f.size = Vector3(0.376, 0.336, 0.010)
-	fondo.mesh = box_f
-	fondo.material_override = mat_fondo
-	fondo.position = Vector3(0.0, 0.0, -0.007)
-	panel_guia_postura.add_child(fondo)
-
-	mat_guia_postura = StandardMaterial3D.new()
-	mat_guia_postura.albedo_texture = tex_guia_postura_1
-	mat_guia_postura.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var lamina := MeshInstance3D.new()
-	var quad := QuadMesh.new()
-	quad.size = Vector2(0.34, 0.255)
-	lamina.mesh = quad
-	lamina.material_override = mat_guia_postura
-	lamina.position = Vector3(0.0, 0.030, 0.001)
-	panel_guia_postura.add_child(lamina)
-
-	etiqueta_guia_postura = Label3D.new()
-	etiqueta_guia_postura.text = "▶ 1. Ganchillo   ○ 2. Anillo   ○ 3. Tensar"
-	etiqueta_guia_postura.position = Vector3(0.0, -0.128, 0.003)
-	etiqueta_guia_postura.font_size = 18
-	etiqueta_guia_postura.pixel_size = 0.00086
-	etiqueta_guia_postura.modulate = Color(1.0, 0.95, 0.78, 1.0)
-	etiqueta_guia_postura.outline_size = 4
-	panel_guia_postura.add_child(etiqueta_guia_postura)
-
 	etiqueta_objetivo_3d = Label3D.new()
 	etiqueta_objetivo_3d.name = "EtiquetaObjetivo3D"
 	etiqueta_objetivo_3d.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -1124,7 +1149,7 @@ func _crear_guia_visual_postura() -> void:
 
 
 func _actualizar_guia_visual_postura() -> void:
-	if panel_guia_postura == null or etiqueta_objetivo_3d == null:
+	if etiqueta_objetivo_3d == null:
 		return
 	var mostrar_postura: bool = (
 		leccion_activa == LeccionActiva.POSTURA
@@ -1133,31 +1158,12 @@ func _actualizar_guia_visual_postura() -> void:
 		and not mostrando_resumen
 		and not mostrando_transicion
 	)
-	panel_guia_postura.visible = mostrar_postura
 	etiqueta_objetivo_3d.visible = mostrar_postura
 	if not mostrar_postura:
-		ultimo_subpaso_guia_postura = -1
 		return
 
 	var gancho_ok_g: bool = mano_der["agarrando"] == "ganchillo"
 	var subpaso: int = 1 if not gancho_ok_g else (2 if not enhebrado_menique_ok else 3)
-
-	if subpaso != ultimo_subpaso_guia_postura:
-		ultimo_subpaso_guia_postura = subpaso
-		if mat_guia_postura:
-			if subpaso == 1 and tex_guia_postura_1:
-				mat_guia_postura.albedo_texture = tex_guia_postura_1
-			elif subpaso == 2 and tex_guia_postura_2:
-				mat_guia_postura.albedo_texture = tex_guia_postura_2
-			elif subpaso == 3 and tex_guia_postura_3:
-				mat_guia_postura.albedo_texture = tex_guia_postura_3
-		if etiqueta_guia_postura:
-			if subpaso == 1:
-				etiqueta_guia_postura.text = "▶ 1. Ganchillo   ○ 2. Anillo   ○ 3. Tensar"
-			elif subpaso == 2:
-				etiqueta_guia_postura.text = "✓ 1. Ganchillo   ▶ 2. Anillo   ○ 3. Tensar"
-			else:
-				etiqueta_guia_postura.text = "✓ 1. Ganchillo   ✓ 2. Anillo   ▶ 3. Tensar"
 
 	var bob: float = sin(tiempo_anim * 4.5) * 0.006
 	if subpaso == 1:
