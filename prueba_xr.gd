@@ -1066,7 +1066,8 @@ func _crear_guia_visual_postura() -> void:
 
 	panel_guia_postura = Node3D.new()
 	panel_guia_postura.name = "PanelGuiaPostura"
-	panel_guia_postura.position = Vector3(0.05, 0.96, -1.78)
+	panel_guia_postura.position = Vector3(0.14, 0.935, -1.78)
+	panel_guia_postura.scale = Vector3(0.88, 0.88, 0.88)
 	estacion.add_child(panel_guia_postura)
 
 	var mat_borde := StandardMaterial3D.new()
@@ -1114,10 +1115,10 @@ func _crear_guia_visual_postura() -> void:
 	etiqueta_objetivo_3d = Label3D.new()
 	etiqueta_objetivo_3d.name = "EtiquetaObjetivo3D"
 	etiqueta_objetivo_3d.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	etiqueta_objetivo_3d.no_depth_test = true
-	etiqueta_objetivo_3d.font_size = 24
-	etiqueta_objetivo_3d.pixel_size = 0.00095
-	etiqueta_objetivo_3d.outline_size = 6
+	etiqueta_objetivo_3d.no_depth_test = false
+	etiqueta_objetivo_3d.font_size = 20
+	etiqueta_objetivo_3d.pixel_size = 0.00056
+	etiqueta_objetivo_3d.outline_size = 5
 	etiqueta_objetivo_3d.visible = false
 	add_child(etiqueta_objetivo_3d)
 
@@ -1158,28 +1159,28 @@ func _actualizar_guia_visual_postura() -> void:
 			else:
 				etiqueta_guia_postura.text = "✓ 1. Ganchillo   ✓ 2. Anillo   ▶ 3. Tensar"
 
-	var bob: float = sin(tiempo_anim * 4.5) * 0.008
+	var bob: float = sin(tiempo_anim * 4.5) * 0.006
 	if subpaso == 1:
-		etiqueta_objetivo_3d.text = "1. Toma el mango aquí ↓"
+		etiqueta_objetivo_3d.text = "Toma aquí ↓"
 		etiqueta_objetivo_3d.modulate = Color(1.0, 0.90, 0.42, 1.0)
-		etiqueta_objetivo_3d.global_position = ganchillo.to_global(Vector3(0.0, -0.035, 0.0)) + Vector3(0.0, 0.068 + bob, 0.0)
+		etiqueta_objetivo_3d.global_position = ganchillo.to_global(Vector3(0.0, -0.035, 0.0)) + Vector3(0.0, 0.055 + bob, 0.0)
 	elif subpaso == 2 and hilo_xr:
 		var centro_h: Vector3 = ovillo.global_position.lerp(hilo_xr.obtener_punta_global(), 0.52)
-		etiqueta_objetivo_3d.text = "2. Toca aquí con tu anillo ↓"
+		etiqueta_objetivo_3d.text = "Toca aquí ↓"
 		etiqueta_objetivo_3d.modulate = Color(0.45, 0.94, 1.0, 1.0)
-		etiqueta_objetivo_3d.global_position = centro_h + Vector3(0.0, 0.064 + bob, 0.0)
+		etiqueta_objetivo_3d.global_position = centro_h + Vector3(0.0, 0.052 + bob, 0.0)
 	else:
 		var p_ind_etq: Vector3 = mano_izq.get("punta_indice", ovillo.global_position + Vector3(0.08, 0.10, 0.08))
 		if pausa_post_enganche > 0.0:
-			etiqueta_objetivo_3d.text = "¡Bien enganchado! Ahora sube tu índice ↑"
+			etiqueta_objetivo_3d.text = "¡Listo! Sube ↑"
 			etiqueta_objetivo_3d.modulate = Color(0.55, 1.0, 0.72, 1.0)
 		elif enhebrado_indice_ok:
-			etiqueta_objetivo_3d.text = "¡Perfecto! Mantén así ✓"
+			etiqueta_objetivo_3d.text = "¡Mantén! ✓"
 			etiqueta_objetivo_3d.modulate = Color(0.42, 1.0, 0.62, 1.0)
 		else:
-			etiqueta_objetivo_3d.text = "3. Sube tu índice ↑"
+			etiqueta_objetivo_3d.text = "Sube ↑"
 			etiqueta_objetivo_3d.modulate = Color(0.52, 0.98, 0.68, 1.0)
-		etiqueta_objetivo_3d.global_position = p_ind_etq + Vector3(0.0, 0.090 + bob, 0.0)
+		etiqueta_objetivo_3d.global_position = p_ind_etq + Vector3(0.0, 0.055 + bob, 0.0)
 
 
 func _desbloquear_recompensa(clave_etapa: String) -> void:
@@ -2558,10 +2559,13 @@ func _animar_guia_enganche_izq() -> void:
 			origen_izq = centro_hebra + Vector3(-0.08, -0.04, 0.08)
 		_actualizar_trayectoria_guia([origen_izq, centro_hebra], fmod(tiempo_anim * 0.75, 1.0))
 	else:
-		# Ya enganchó la hebra: muestra levantar el índice izquierdo hacia arriba para tensarla.
-		var base_ind: Vector3 = mano_izq.get("punta_indice", centro_hebra)
-		var prog_sub: float = 1.0 if enhebrado_indice_ok else clampf((base_ind.y - altura_enganche_izq) / 0.045, 0.0, 0.95)
-		_actualizar_trayectoria_guia([base_ind, base_ind + Vector3(0.0, 0.075, 0.0)], prog_sub)
+		# Ya enganchó la hebra: en Postura evita la barra vertical sobre el dedo y deja limpia la guía "Sube ↑".
+		if leccion_activa == LeccionActiva.POSTURA:
+			_ocultar_trayectoria_guia()
+		else:
+			var base_ind: Vector3 = mano_izq.get("punta_indice", centro_hebra)
+			var prog_sub: float = 1.0 if enhebrado_indice_ok else clampf((base_ind.y - altura_enganche_izq) / 0.045, 0.0, 0.95)
+			_actualizar_trayectoria_guia([base_ind, base_ind + Vector3(0.0, 0.075, 0.0)], prog_sub)
 
 
 func _animar_guias_movimiento() -> void:

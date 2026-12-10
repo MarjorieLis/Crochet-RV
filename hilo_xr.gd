@@ -672,9 +672,9 @@ func _aplicar_ruta_enhebrado() -> void:
 
 	var punta_actual: Vector3 = puntos[puntos.size() - 1]
 	if enhebrado_indice_fijo and not arrastrando:
-		# Caída natural suave desde el dedo índice hacia abajo (sin ángulo rígido flotante).
-		var caida_1: Vector3 = _limitar_sobre_mesa(p_ind_vis + Vector3(0.026, -0.042, 0.008))
-		var caida_2: Vector3 = _limitar_sobre_mesa(p_ind_vis + Vector3(0.036, -0.105, 0.014))
+		# Caída natural suave desde el dedo índice hacia la mano del ganchillo.
+		var caida_1: Vector3 = _limitar_sobre_mesa(p_ind_vis + Vector3(0.045, -0.048, 0.012))
+		var caida_2: Vector3 = _limitar_sobre_mesa(p_ind_vis + Vector3(0.078, -0.098, 0.018))
 		ruta.append(caida_1)
 		ruta.append(caida_2)
 		if punta_visual:
