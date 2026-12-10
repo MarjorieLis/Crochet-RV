@@ -69,6 +69,7 @@ var progreso_salida_nudo: float = 0.0
 var factor_ajuste: float = 0.0
 var cantidad_cadenetas: int = 0
 var cantidad_puntos_bajos: int = 0
+var total_puntos_bajos_objetivo: int = 2
 var ultimo_pb_base_renderizado: int = -1
 var lazos_en_ganchillo: int = 1
 var lazada_en_ganchillo: bool = false
@@ -1161,12 +1162,13 @@ func _reconstruir_cadeneta() -> void:
 	tramos_extra.append(cola)
 
 
-func iniciar_modo_punto_bajo(nodo_ganchillo: Node3D) -> void:
+func iniciar_modo_punto_bajo(nodo_ganchillo: Node3D, total_pb: int = 2) -> void:
 	estado_hilo = EstadoHilo.PUNTO_BAJO
 	ganchillo_objetivo = nodo_ganchillo
 	arrastrando = false
 	tramos_hebra_activa.clear()
 	cantidad_puntos_bajos = 0
+	total_puntos_bajos_objetivo = maxi(2, total_pb)
 	ultimo_pb_base_renderizado = -1
 	lazos_en_ganchillo = 1
 	lazada_en_ganchillo = false
@@ -1183,19 +1185,18 @@ func iniciar_modo_punto_bajo(nodo_ganchillo: Node3D) -> void:
 
 
 func _obtener_centros_eslabones_pb() -> Array[Vector3]:
-	if tiene_dedos_izq:
-		# Coloca la cadeneta base en el espacio limpio frente a tu mano izquierda (sin encimarse con los dedos ni el anillo).
-		var centro_cad: Vector3 = pos_indice_izq_local + Vector3(0.068, -0.028, 0.010)
-		return [
-			centro_cad + Vector3(-0.028, 0.0, 0.0),
-			centro_cad,
-			centro_cad + Vector3(0.028, 0.0, 0.0),
-		]
-	return [
-		Vector3(-0.044, 0.94, -1.50),
-		Vector3(-0.018, 0.94, -1.50),
-		Vector3(0.008, 0.94, -1.50),
-	]
+	var n_esl: int = maxi(3, total_puntos_bajos_objetivo + 1)
+	var paso_x: float = 0.028 if n_esl <= 3 else 0.022
+	var centro_cad: Vector3 = (
+		pos_indice_izq_local + Vector3(0.068, -0.028, 0.010)
+		if tiene_dedos_izq
+		else Vector3(-0.018, 0.94, -1.50)
+	)
+	var mitad: float = float(n_esl - 1) * 0.5
+	var salida: Array[Vector3] = []
+	for k in range(n_esl):
+		salida.append(centro_cad + Vector3((float(k) - mitad) * paso_x, 0.0, 0.0))
+	return salida
 
 
 func _crear_ovalo_eslabon(centro_esl: Vector3, radio_x: float, radio_y: float) -> Array[Vector3]:
@@ -1208,7 +1209,7 @@ func _crear_ovalo_eslabon(centro_esl: Vector3, radio_x: float, radio_y: float) -
 
 func obtener_posicion_eslabon_pb_global() -> Vector3:
 	var eslabones: Array[Vector3] = _obtener_centros_eslabones_pb()
-	var idx: int = 1 if cantidad_puntos_bajos == 0 else 0
+	var idx: int = clampi((eslabones.size() - 2) - cantidad_puntos_bajos, 0, eslabones.size() - 2)
 	return to_global(eslabones[idx])
 
 
@@ -1387,27 +1388,28 @@ func _reconstruir_punto_bajo() -> void:
 
 	# Base dinámica de cadenetas en "V" y puntos bajos compactos (sigue siempre la mano izquierda).
 	var eslabones: Array[Vector3] = _obtener_centros_eslabones_pb()
-	var idx_objetivo: int = 1 if cantidad_puntos_bajos == 0 else 0
-	var indices_hechos: Array[int] = [1, 0]
+	var max_idx: int = eslabones.size() - 2
+	var idx_objetivo: int = clampi(max_idx - cantidad_puntos_bajos, 0, max_idx)
 	tramos_base_pb.clear()
 	for k in range(eslabones.size()):
-		tramos_base_pb.append(_crear_eslabon_v(eslabones[k], Vector3.RIGHT, Vector3.UP, Vector3.FORWARD, 0.013, 0.008))
+		tramos_base_pb.append(_crear_eslabon_v(eslabones[k], Vector3.RIGHT, Vector3.UP, Vector3.FORWARD, 0.0115, 0.0072))
 	# Colita inicial en el extremo izquierdo de la cadeneta.
 	tramos_base_pb.append([
 		eslabones[0] - Vector3(0.013, 0.0, 0.0),
 		eslabones[0] - Vector3(0.032, 0.018, -0.006),
 	])
-	# Puntos bajos compactos en "V" tejida encima de cada eslabón.
-	for p_idx in range(mini(cantidad_puntos_bajos, indices_hechos.size())):
-		var base_pb: Vector3 = eslabones[indices_hechos[p_idx]]
+	# Puntos bajos compactos en "V" tejida encima de cada eslabón (de derecha a izquierda).
+	for p_idx in range(mini(cantidad_puntos_bajos, total_puntos_bajos_objetivo)):
+		var idx_esl_hecho: int = clampi(max_idx - p_idx, 0, max_idx)
+		var base_pb: Vector3 = eslabones[idx_esl_hecho]
 		var tope_pb: Vector3 = base_pb + Vector3(0.0, 0.020, 0.0)
 		tramos_base_pb.append([base_pb + Vector3(-0.006, 0.003, 0.0), tope_pb + Vector3(-0.004, 0.0, 0.002)])
 		tramos_base_pb.append([base_pb + Vector3(0.006, 0.003, 0.0), tope_pb + Vector3(0.004, 0.0, -0.002)])
-		tramos_base_pb.append(_crear_eslabon_v(tope_pb + Vector3(0.0, 0.004, 0.0), Vector3.RIGHT, Vector3.FORWARD, Vector3.UP, 0.011, 0.0055))
+		tramos_base_pb.append(_crear_eslabon_v(tope_pb + Vector3(0.0, 0.004, 0.0), Vector3.RIGHT, Vector3.FORWARD, Vector3.UP, 0.010, 0.0052))
 	ultimo_pb_base_renderizado = -1
 	_ultimo_estado_resaltado_pb = -1
 
-	if cantidad_puntos_bajos < 2:
+	if cantidad_puntos_bajos < total_puntos_bajos_objetivo:
 		if lazada_en_ganchillo:
 			if material_resaltado_pb:
 				material_resaltado_pb.albedo_color = Color(1.0, 0.72, 0.08, 1.0)
@@ -1444,9 +1446,10 @@ func _reconstruir_punto_bajo() -> void:
 			tramos_extra.append(aro_lazo)
 
 	# Conexión corta y limpia de la cadena hacia el primer lazo (evita varillas largas cruzando toda la mesa).
-	var ancla_tejido: Vector3 = eslabones[2] + Vector3(0.014, 0.004, 0.0)
+	var ancla_tejido: Vector3 = eslabones[eslabones.size() - 1] + Vector3(0.014, 0.004, 0.0)
 	if cantidad_puntos_bajos > 0:
-		ancla_tejido = eslabones[indices_hechos[cantidad_puntos_bajos - 1]] + Vector3(0.0, 0.024, 0.0)
+		var idx_ultimo: int = clampi(max_idx - (cantidad_puntos_bajos - 1), 0, max_idx)
+		ancla_tejido = eslabones[idx_ultimo] + Vector3(0.0, 0.024, 0.0)
 	if ancla_tejido.distance_to(pos_fondo_lazo0) <= 0.14:
 		var curva_conex: Vector3 = ancla_tejido.lerp(pos_fondo_lazo0, 0.5) + Vector3(0.0, -0.008, 0.0)
 		tramos_extra.append([ancla_tejido, curva_conex, pos_fondo_lazo0])

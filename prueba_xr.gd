@@ -74,6 +74,8 @@ const LONGITUD_ESTIRADO_REQUERIDA: float = 0.30
 const RECORRIDO_TIRON_AJUSTE: float = 0.12
 const TOTAL_ESLABONES_CADENETA: int = 3
 const TOTAL_PUNTOS_BAJOS: int = 2
+const RETO_ESLABONES_CADENETA: int = 8
+const RETO_PUNTOS_BAJOS: int = 7
 const DISTANCIA_JALON_CADENETA: float = 0.090
 const ANGULO_LAZADA_CADENETA: float = 1.55
 const COOLDOWN_PASO_CROCHET: float = 1.25
@@ -168,6 +170,9 @@ var boton_postura_xr: MeshInstance3D
 var boton_nudo_xr: MeshInstance3D
 var boton_cadeneta_xr: MeshInstance3D
 var boton_pb_xr: MeshInstance3D
+var boton_hilera_xr: MeshInstance3D
+var modo_reto_hilera: bool = false
+var siguiente_es_reto_hilera: bool = false
 var botones_color_xr: Array[MeshInstance3D] = []
 var pieza_recompensa: Node3D
 var celebracion_raiz: Node3D
@@ -608,17 +613,18 @@ func _crear_elementos_ui_3d() -> void:
 	estacion.add_child(panel_lecciones)
 
 	var malla_base_lecc := BoxMesh.new()
-	malla_base_lecc.size = Vector3(0.46, 0.175, 0.014)
+	malla_base_lecc.size = Vector3(0.46, 0.255, 0.014)
 	var base_lecc := MeshInstance3D.new()
 	base_lecc.mesh = malla_base_lecc
 	base_lecc.material_override = mat_base_panel
-	base_lecc.position = Vector3(0.0, 0.0, -0.010)
+	base_lecc.position = Vector3(0.0, -0.028, -0.010)
 	panel_lecciones.add_child(base_lecc)
 
-	boton_postura_xr = _crear_boton_3d(panel_lecciones, "0. Postura", Vector3(-0.11, 0.042, 0.004), Color(0.26, 0.44, 0.72, 1.0))
-	boton_nudo_xr = _crear_boton_3d(panel_lecciones, "1. Nudo", Vector3(0.11, 0.042, 0.004), Color(0.26, 0.44, 0.72, 1.0))
-	boton_cadeneta_xr = _crear_boton_3d(panel_lecciones, "2. Cadeneta", Vector3(-0.11, -0.042, 0.004), Color(0.26, 0.44, 0.72, 1.0))
-	boton_pb_xr = _crear_boton_3d(panel_lecciones, "3. P. Bajo", Vector3(0.11, -0.042, 0.004), Color(0.26, 0.44, 0.72, 1.0))
+	boton_postura_xr = _crear_boton_3d(panel_lecciones, "0. Postura", Vector3(-0.11, 0.052, 0.004), Color(0.26, 0.44, 0.72, 1.0))
+	boton_nudo_xr = _crear_boton_3d(panel_lecciones, "1. Nudo", Vector3(0.11, 0.052, 0.004), Color(0.26, 0.44, 0.72, 1.0))
+	boton_cadeneta_xr = _crear_boton_3d(panel_lecciones, "2. Cadeneta", Vector3(-0.11, -0.028, 0.004), Color(0.26, 0.44, 0.72, 1.0))
+	boton_pb_xr = _crear_boton_3d(panel_lecciones, "3. P. Bajo", Vector3(0.11, -0.028, 0.004), Color(0.26, 0.44, 0.72, 1.0))
+	boton_hilera_xr = _crear_boton_3d(panel_lecciones, "4. Reto Hilera", Vector3(0.0, -0.108, 0.004), Color(0.72, 0.44, 0.16, 1.0), 0.38)
 
 	# Selector compacto de color de lana elevado sobre el lateral izquierdo, dentro del campo visual.
 	var panel_colores := Node3D.new()
@@ -906,6 +912,7 @@ func _cargar_voces_ovillin() -> void:
 		"cadeneta_lazada", "cadeneta_pasar",
 		"pb_entrar", "pb_lazada1", "pb_sacar1", "pb_lazada2", "pb_cerrar",
 		"recompensa", "completado", "repite_pasos",
+		"reto_intro", "reto_cadeneta", "reto_pb", "reto_completado",
 	]
 	for k in claves:
 		var ruta: String = "res://assets/voz/%s.wav" % k
@@ -962,6 +969,18 @@ func _resolver_clave_voz_ovillin(limpio: String) -> String:
 	return ""
 
 
+func _reproducir_clip_ovillin(clave: String, texto_globo: String = "") -> void:
+	if not texto_globo.is_empty():
+		ultimo_texto_hablado = texto_globo
+		if ovillin_globo:
+			ovillin_globo.text = "Ovillín: " + texto_globo
+	if voces_ovillin.has(clave) and reproductor_voz_ovillin:
+		ultimo_clip_ovillin = clave
+		reproductor_voz_ovillin.stop()
+		reproductor_voz_ovillin.stream = voces_ovillin[clave]
+		reproductor_voz_ovillin.play()
+
+
 func _hablar_ovillin(texto: String) -> void:
 	var limpio: String = _limpiar_texto_voz(texto)
 	if limpio.is_empty() or limpio == ultimo_texto_hablado:
@@ -969,6 +988,9 @@ func _hablar_ovillin(texto: String) -> void:
 	ultimo_texto_hablado = limpio
 	if ovillin_globo:
 		ovillin_globo.text = "Ovillín: " + limpio
+
+	if modo_reto_hilera:
+		return
 
 	var clave_clip: String = _resolver_clave_voz_ovillin(limpio)
 	var en_repeticion: bool = (
@@ -1669,6 +1691,9 @@ func _evaluar_botones_3d() -> void:
 	elif _mano_cerca_de(boton_pb_xr, 0.066):
 		_registrar_toque_boton()
 		_seleccionar_leccion(LeccionActiva.PUNTO_BAJO)
+	elif _mano_cerca_de(boton_hilera_xr, 0.072):
+		_registrar_toque_boton()
+		_iniciar_reto_hilera()
 	else:
 		for idx_c in range(botones_color_xr.size()):
 			if _mano_cerca_de(botones_color_xr[idx_c], 0.052):
@@ -1686,6 +1711,8 @@ func _alternar_resumen() -> void:
 
 func _reiniciar_todo() -> void:
 	mostrando_transicion = false
+	modo_reto_hilera = false
+	siguiente_es_reto_hilera = false
 	if panel_transicion:
 		panel_transicion.visible = false
 	if ovillin_raiz:
@@ -1729,6 +1756,10 @@ func _confirmar_transicion_nivel() -> void:
 		panel_transicion.visible = false
 	if ovillin_raiz:
 		ovillin_raiz.visible = true
+	if siguiente_es_reto_hilera:
+		siguiente_es_reto_hilera = false
+		_iniciar_reto_hilera()
+		return
 	match siguiente_leccion_transicion:
 		LeccionActiva.NUDO_DESLIZADO:
 			_continuar_a_nudo()
@@ -1743,6 +1774,32 @@ func _confirmar_transicion_nivel() -> void:
 	_actualizar_ui_paso()
 
 
+func _obtener_total_cadenetas() -> int:
+	return RETO_ESLABONES_CADENETA if modo_reto_hilera else TOTAL_ESLABONES_CADENETA
+
+
+func _obtener_total_puntos_bajos() -> int:
+	return RETO_PUNTOS_BAJOS if modo_reto_hilera else TOTAL_PUNTOS_BAJOS
+
+
+func _iniciar_reto_hilera() -> void:
+	modo_reto_hilera = true
+	siguiente_es_reto_hilera = false
+	mostrando_transicion = false
+	mostrando_resumen = false
+	modo_demo = false
+	if panel_transicion:
+		panel_transicion.visible = false
+	if ovillin_raiz:
+		ovillin_raiz.visible = true
+	leccion_activa = LeccionActiva.NUDO_DESLIZADO
+	_reiniciar_leccion()
+	_reproducir_clip_ovillin(
+		"reto_intro",
+		"¡Reto final! Elabora una hilera completa: 1 nudo deslizado, 8 cadenetas y 7 puntos bajos."
+	)
+
+
 func _aplicar_color_lana(nuevo_color: Color) -> void:
 	color_ovillo_actual = nuevo_color
 	if material_ovillo:
@@ -1753,11 +1810,15 @@ func _aplicar_color_lana(nuevo_color: Color) -> void:
 
 
 func _seleccionar_leccion(nueva_leccion: LeccionActiva) -> void:
+	modo_reto_hilera = false
+	siguiente_es_reto_hilera = false
 	leccion_activa = nueva_leccion
 	_reiniciar_leccion()
 
 
 func _etapa_clave() -> String:
+	if modo_reto_hilera:
+		return "hilera"
 	match leccion_activa:
 		LeccionActiva.POSTURA:
 			return "postura"
@@ -1978,8 +2039,12 @@ func _evaluar_paso_leccion(delta: float) -> void:
 			if hilo_xr.estado_hilo == hilo_xr.EstadoHilo.AJUSTADO:
 				_limpiar_correccion()
 				if progreso_xr:
-					progreso_xr.registrar_paso_completado("nudo", "ajustar_nudo")
+					progreso_xr.registrar_paso_completado(_etapa_clave(), "ajustar_nudo")
 				_soltar_objeto_si_agarrado("hilo")
+				if modo_reto_hilera:
+					_continuar_a_cadeneta()
+					_reproducir_clip_ovillin("reto_cadeneta", "¡Excelente nudo! Ahora teje 8 cadenetas base.")
+					return
 				paso_actual = PasoLeccion.COMPLETADO
 				var est_nudo: int = progreso_xr.registrar_etapa_completada("nudo") if progreso_xr else 3
 				_desbloquear_recompensa("nudo")
@@ -2136,7 +2201,11 @@ func _evaluar_paso_cadeneta(punta_ganchillo: Vector3, delta: float) -> void:
 				if progreso_xr:
 					progreso_xr.registrar_paso_completado("cadeneta", "eslabon_%d" % hilo_xr.cantidad_cadenetas)
 				cooldown_paso_crochet = 0.85
-				if hilo_xr.cantidad_cadenetas >= TOTAL_ESLABONES_CADENETA:
+				if hilo_xr.cantidad_cadenetas >= _obtener_total_cadenetas():
+					if modo_reto_hilera:
+						_continuar_a_punto_bajo()
+						_reproducir_clip_ovillin("reto_pb", "¡Muy bien! Ahora teje 7 puntos bajos para completar tu hilera.")
+						return
 					paso_cadeneta = PasoCadeneta.COMPLETADO
 					var est_cad: int = progreso_xr.registrar_etapa_completada("cadeneta") if progreso_xr else 3
 					_desbloquear_recompensa("cadeneta")
@@ -2256,20 +2325,40 @@ func _evaluar_paso_punto_bajo(punta_ganchillo: Vector3) -> void:
 				if progreso_xr:
 					progreso_xr.registrar_paso_completado("punto_bajo", "punto_%d" % hilo_xr.cantidad_puntos_bajos)
 				cooldown_paso_crochet = 0.85
-				if hilo_xr.cantidad_puntos_bajos >= TOTAL_PUNTOS_BAJOS:
+				if hilo_xr.cantidad_puntos_bajos >= _obtener_total_puntos_bajos():
 					paso_punto_bajo = PasoPuntoBajo.COMPLETADO
 					_soltar_objeto_si_agarrado("hilo")
 					_soltar_objeto_si_agarrado("ganchillo")
 					if hilo_xr:
 						hilo_xr.soltar_trabajo_en_mesa()
-					if progreso_xr:
-						progreso_xr.registrar_etapa_completada("punto_bajo")
-					_desbloquear_recompensa("punto_bajo")
-					if pieza_recompensa:
-						pieza_recompensa.visible = true
-					_lanzar_celebracion()
-					if sonido_xr:
-						sonido_xr.reproducir_exito()
+					if modo_reto_hilera:
+						if progreso_xr:
+							progreso_xr.registrar_etapa_completada("hilera")
+						if pieza_recompensa:
+							pieza_recompensa.visible = true
+						_lanzar_celebracion()
+						if sonido_xr:
+							sonido_xr.reproducir_exito()
+						_reproducir_clip_ovillin("reto_completado", "¡Felicidades! Completaste tu primera hilera de crochet. Mira tu pieza tejida sobre la mesa.")
+					else:
+						var est_pb: int = progreso_xr.registrar_etapa_completada("punto_bajo") if progreso_xr else 3
+						_desbloquear_recompensa("punto_bajo")
+						if pieza_recompensa:
+							pieza_recompensa.visible = true
+						_lanzar_celebracion()
+						if sonido_xr:
+							sonido_xr.reproducir_exito()
+						siguiente_es_reto_hilera = true
+						_mostrar_transicion_nivel(
+							LeccionActiva.NUDO_DESLIZADO,
+							est_pb,
+							"Dominar los puntos básicos de crochet (postura, nudo, cadeneta y punto bajo)",
+							"4. RETO FINAL: Elabora una hilera completa (1 nudo + 8 cadenetas + 7 puntos bajos)"
+						)
+						_reproducir_clip_ovillin(
+							"reto_intro",
+							"¡Perfecto! Ya sabes desarrollar los puntos básicos. Es momento de ponerlo a prueba: vamos a elaborar una hilera completa."
+						)
 				else:
 					paso_punto_bajo = PasoPuntoBajo.ENTRAR_ESLABON
 					if sonido_xr:
@@ -2389,7 +2478,7 @@ func _continuar_a_punto_bajo() -> void:
 	if progreso_xr:
 		progreso_xr.iniciar_etapa()
 	if hilo_xr:
-		hilo_xr.iniciar_modo_punto_bajo(ganchillo)
+		hilo_xr.iniciar_modo_punto_bajo(ganchillo, _obtener_total_puntos_bajos())
 	if sonido_xr:
 		sonido_xr.reproducir_paso()
 	_actualizar_ui_paso()
@@ -2461,14 +2550,17 @@ func _actualizar_ui_paso() -> void:
 	if etiqueta_demo_xr:
 		etiqueta_demo_xr.text = "Practicar" if modo_demo else "Ver Demo"
 
-	_actualizar_boton_leccion(boton_postura_xr, "0. Postura", "postura", leccion_activa == LeccionActiva.POSTURA)
-	_actualizar_boton_leccion(boton_nudo_xr, "1. Nudo", "nudo", leccion_activa == LeccionActiva.NUDO_DESLIZADO)
-	_actualizar_boton_leccion(boton_cadeneta_xr, "2. Cadeneta", "cadeneta", leccion_activa == LeccionActiva.CADENETA)
-	_actualizar_boton_leccion(boton_pb_xr, "3. P. Bajo", "punto_bajo", leccion_activa == LeccionActiva.PUNTO_BAJO)
+	_actualizar_boton_leccion(boton_postura_xr, "0. Postura", "postura", (not modo_reto_hilera) and leccion_activa == LeccionActiva.POSTURA)
+	_actualizar_boton_leccion(boton_nudo_xr, "1. Nudo", "nudo", (not modo_reto_hilera) and leccion_activa == LeccionActiva.NUDO_DESLIZADO)
+	_actualizar_boton_leccion(boton_cadeneta_xr, "2. Cadeneta", "cadeneta", (not modo_reto_hilera) and leccion_activa == LeccionActiva.CADENETA)
+	_actualizar_boton_leccion(boton_pb_xr, "3. P. Bajo", "punto_bajo", (not modo_reto_hilera) and leccion_activa == LeccionActiva.PUNTO_BAJO)
+	_actualizar_boton_leccion(boton_hilera_xr, "4. Reto Hilera", "hilera", modo_reto_hilera)
 
 	if titulo_ui:
 		if mostrando_resumen:
 			titulo_ui.text = "CROCHET RV  •  Resumen de progreso y métricas"
+		elif modo_reto_hilera:
+			titulo_ui.text = "CROCHET RV  •  RETO FINAL: Hilera completa (Nudo + 8 cad. + 7 p. bajos)"
 		elif leccion_activa == LeccionActiva.POSTURA:
 			titulo_ui.text = "CROCHET RV  •  Etapa 0/3: Postura y agarre"
 		elif leccion_activa == LeccionActiva.PUNTO_BAJO:
@@ -3123,8 +3215,9 @@ func _actualizar_mensaje_general() -> void:
 		return
 
 	if leccion_activa == LeccionActiva.PUNTO_BAJO:
-		var num_pb: int = mini((hilo_xr.cantidad_puntos_bajos if hilo_xr else 0) + 1, TOTAL_PUNTOS_BAJOS)
-		var prefijo_pb: String = "Punto Bajo (%d/%d - %d%%)" % [num_pb, TOTAL_PUNTOS_BAJOS, pct]
+		var total_pb_act: int = _obtener_total_puntos_bajos()
+		var num_pb: int = mini((hilo_xr.cantidad_puntos_bajos if hilo_xr else 0) + 1, total_pb_act)
+		var prefijo_pb: String = ("Reto Hilera - P. Bajo (%d/%d - %d%%)" if modo_reto_hilera else "Punto Bajo (%d/%d - %d%%)") % [num_pb, total_pb_act, pct]
 		var tension_ok: bool = hilo_xr.tension_cadeneta_activa()
 		var gancho_ok: bool = mano_der["agarrando"] == "ganchillo"
 		match paso_punto_bajo:
@@ -3152,8 +3245,9 @@ func _actualizar_mensaje_general() -> void:
 		return
 
 	if leccion_activa == LeccionActiva.CADENETA:
-		var num_punto: int = mini((hilo_xr.cantidad_cadenetas if hilo_xr else 0) + 1, TOTAL_ESLABONES_CADENETA)
-		var prefijo_cad: String = "Cadeneta (%d/%d - %d%%)" % [num_punto, TOTAL_ESLABONES_CADENETA, pct]
+		var total_cad_act: int = _obtener_total_cadenetas()
+		var num_punto: int = mini((hilo_xr.cantidad_cadenetas if hilo_xr else 0) + 1, total_cad_act)
+		var prefijo_cad: String = ("Reto Hilera - Cadeneta (%d/%d - %d%%)" if modo_reto_hilera else "Cadeneta (%d/%d - %d%%)") % [num_punto, total_cad_act, pct]
 		var tension_ok: bool = hilo_xr.tension_cadeneta_activa()
 		var gancho_ok: bool = mano_der["agarrando"] == "ganchillo"
 		match paso_cadeneta:

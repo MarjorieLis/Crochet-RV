@@ -3,7 +3,7 @@ extends RefCounted
 const RUTA_PROGRESO: String = "user://progreso_crochet_rv.json"
 const RUTA_HISTORIAL_JSON: String = "user://historial_sesiones_crochet.json"
 const RUTA_CSV: String = "user://resultados_crochet_rv.csv"
-const ETAPAS: Array[String] = ["postura", "nudo", "cadeneta", "punto_bajo"]
+const ETAPAS: Array[String] = ["postura", "nudo", "cadeneta", "punto_bajo", "hilera"]
 
 var datos: Dictionary = {}
 var errores_sesion_etapa: Dictionary = {}
@@ -153,9 +153,10 @@ func obtener_resumen_sesion_detallado() -> String:
 		_formato_etapa_resumen("postura", "0.Postura"),
 		_formato_etapa_resumen("nudo", "1.Nudo"),
 	]
-	var l2: String = "%s   |   %s" % [
+	var l2: String = "%s   |   %s   |   %s" % [
 		_formato_etapa_resumen("cadeneta", "2.Cadeneta"),
 		_formato_etapa_resumen("punto_bajo", "3.P.Bajo"),
+		_formato_etapa_resumen("hilera", "4.Hilera"),
 	]
 	var sesiones: int = int(datos.get("sesiones_completadas", 0))
 	var num_part: int = int(datos.get("siguiente_participante", 1))
