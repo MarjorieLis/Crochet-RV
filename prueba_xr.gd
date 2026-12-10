@@ -187,6 +187,7 @@ var reproductor_voz_ovillin: AudioStreamPlayer
 var voces_ovillin: Dictionary = {}
 var ultimo_clip_ovillin: String = ""
 var aviso_repeticion_dicho: bool = false
+var pos_inicio_jalon_nudo: Vector3 = Vector3.ZERO
 
 
 func _notification(what: int) -> void:
@@ -1887,8 +1888,8 @@ func _evaluar_paso_leccion(delta: float) -> void:
 	var hilo_en_mano: bool = mano_der["agarrando"] == "hilo" or mano_izq["agarrando"] == "hilo"
 	match paso_actual:
 		PasoLeccion.ESTIRAR_HILO:
-			var cerca_indice: bool = hilo_en_mano and mano_izq["disponible"] and hilo_xr.obtener_punta_global().distance_to(mano_izq["indice_medio"]) <= 0.11
-			if cerca_indice or (hilo_en_mano and hilo_xr.obtener_longitud_extendida() >= LONGITUD_ESTIRADO_REQUERIDA):
+			var cerca_indice: bool = hilo_en_mano and mano_izq["disponible"] and hilo_xr.obtener_punta_global().distance_to(mano_izq["indice_medio"]) <= 0.075
+			if cerca_indice:
 				_limpiar_correccion()
 				if progreso_xr:
 					progreso_xr.registrar_paso_completado("nudo", "acercar_indice")
@@ -1938,13 +1939,13 @@ func _evaluar_paso_leccion(delta: float) -> void:
 			if cooldown_paso_crochet > 0.0 or not gancho_ok_nudo:
 				return
 			var dist_hebra: float = punta_ganchillo.distance_to(hilo_xr.obtener_punto_hebra_trabajo_global())
-			var dist_cola: float = punta_ganchillo.distance_to(hilo_xr.obtener_punta_global())
-			if dist_hebra <= 0.080 or dist_cola <= 0.080:
+			if dist_hebra <= 0.038:
 				_limpiar_correccion()
 				if progreso_xr:
 					progreso_xr.registrar_paso_completado("nudo", "enganchar_hebra")
 				hilo_xr.enganchar_con_ganchillo(ganchillo)
 				_soltar_objeto_si_agarrado("hilo")
+				pos_inicio_jalon_nudo = punta_ganchillo
 				paso_actual = PasoLeccion.SACAR_LAZADA
 				cooldown_paso_crochet = 0.45
 				if sonido_xr:
@@ -1958,9 +1959,10 @@ func _evaluar_paso_leccion(delta: float) -> void:
 				_disparar_correccion("sin_ganchillo", "No sueltes el ganchillo mientras sacas la lazada")
 				return
 			var dist_salida: float = punta_ganchillo.distance_to(hilo_xr.obtener_centro_lazo_global())
-			var umbral_salida: float = maxf(hilo_xr.obtener_radio_lazo() + 0.045, 0.105)
-			hilo_xr.actualizar_salida_nudo(dist_salida / umbral_salida)
-			if dist_salida >= umbral_salida:
+			var jalon_nudo: float = _medir_jalon_atras(punta_ganchillo, pos_inicio_jalon_nudo)
+			var umbral_jalon: float = 0.085
+			hilo_xr.actualizar_salida_nudo(clampf(jalon_nudo / umbral_jalon, 0.0, 1.0))
+			if jalon_nudo >= umbral_jalon and dist_salida >= 0.080:
 				_limpiar_correccion()
 				if progreso_xr:
 					progreso_xr.registrar_paso_completado("nudo", "sacar_lazada")
@@ -2008,7 +2010,8 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 		aro_enhebrado_3.visible = false
 
 	var gancho_ok: bool = mano_der["agarrando"] == "ganchillo"
-	if not (gancho_ok and mano_izq["disponible"]):
+	var gancho_levantado: bool = gancho_ok and (leccion_activa != LeccionActiva.POSTURA or ganchillo.global_position.y >= 0.86)
+	if not (gancho_levantado and mano_izq["disponible"]):
 		tiempo_postura_estable = maxf(0.0, tiempo_postura_estable - delta)
 		return false
 
@@ -2021,11 +2024,11 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 		else hilo_xr.obtener_segmento_hebra_cadeneta_global()[1]
 	)
 
-	# Paso A: acercar el anillo dorado del índice izquierdo a la hebra tendida.
+	# Paso A: acercar deliberadamente el anillo dorado del índice izquierdo a la hebra tendida.
 	if not enhebrado_menique_ok:
 		var punto_cercano_ind: Vector3 = Geometry3D.get_closest_point_to_segment(p_ind, ancla_ovillo, p_extremo)
-		var punto_cercano_pal: Vector3 = Geometry3D.get_closest_point_to_segment(p_pal, ancla_ovillo, p_extremo)
-		if p_ind.distance_to(punto_cercano_ind) <= 0.115 or p_pal.distance_to(punto_cercano_pal) <= 0.115:
+		var radio_enganche: float = 0.065 if leccion_activa == LeccionActiva.POSTURA else 0.115
+		if p_ind.distance_to(punto_cercano_ind) <= radio_enganche:
 			enhebrado_menique_ok = true
 			enhebrado_anular_ok = true
 			altura_enganche_izq = p_ind.y
@@ -2043,8 +2046,11 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 		altura_enganche_izq = minf(altura_enganche_izq, p_ind.y)
 		return false
 
-	# Paso B: levantar el dedo índice izquierdo para tensar la hebra.
-	var subio_indice: bool = (altura_enganche_izq > 0.0 and p_ind.y >= altura_enganche_izq + 0.040) or p_ind.y >= 0.90
+	# Paso B: levantar el índice izquierdo sobre la palma manteniendo ambas manos en posición de trabajo.
+	var subio_indice: bool = (
+		(altura_enganche_izq > 0.0 and p_ind.y >= altura_enganche_izq + 0.045)
+		and (leccion_activa != LeccionActiva.POSTURA or (p_ind.y >= p_pal.y + 0.032 and p_ind.distance_to(ganchillo.global_position) <= 0.36))
+	)
 	var tension_lista: bool = true if leccion_activa == LeccionActiva.POSTURA else hilo_xr.tension_cadeneta_activa()
 	if subio_indice and tension_lista:
 		enhebrado_indice_ok = true

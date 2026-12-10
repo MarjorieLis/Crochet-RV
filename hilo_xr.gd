@@ -300,7 +300,7 @@ func obtener_punto_hebra_trabajo_global() -> Vector3:
 	if estado_hilo in [EstadoHilo.CADENETA, EstadoHilo.PUNTO_BAJO]:
 		return to_global(_obtener_punto_hebra_cadeneta_local())
 	if estado_hilo == EstadoHilo.LAZO_FORMADO and lazo_en_dedo:
-		return to_global(centro_dedo_local - eje_dedo_local * 0.014)
+		return to_global(centro_dedo_local - eje_dedo_local * 0.042 + Vector3(0.0, 0.016, -0.022))
 	if puntos.size() >= 2:
 		return to_global(puntos[0].lerp(puntos[1], 0.5))
 	return to_global(_calcular_ancla_ovillo())
@@ -355,7 +355,7 @@ func evaluar_enrollado_en_dedo(pos_dedo_mundo: Vector3, eje_dedo_mundo: Vector3,
 		if rel.length() > 0.24:
 			angulo_dedo_acumulado = maxf(0.0, angulo_dedo_acumulado - 0.03)
 		vec_dedo_anterior = Vector3.ZERO
-		progreso_trazo_lazo = clampf(absf(angulo_dedo_acumulado) / 2.2, 0.0, 1.0)
+		progreso_trazo_lazo = clampf(absf(angulo_dedo_acumulado) / 5.0, 0.0, 1.0)
 		_reconstruir_enrollado_progresivo(punta_loc)
 		_actualizar_malla()
 		return false
@@ -367,7 +367,7 @@ func evaluar_enrollado_en_dedo(pos_dedo_mundo: Vector3, eje_dedo_mundo: Vector3,
 			angulo_dedo_acumulado += clampf(d_ang, -0.45, 0.45)
 		vec_dedo_anterior = perp
 
-	progreso_trazo_lazo = clampf(absf(angulo_dedo_acumulado) / 2.2, 0.0, 1.0)
+	progreso_trazo_lazo = clampf(absf(angulo_dedo_acumulado) / 5.0, 0.0, 1.0)
 	if progreso_trazo_lazo >= 0.99:
 		estado_hilo = EstadoHilo.LAZO_FORMADO
 		lazo_en_dedo = true
@@ -614,7 +614,10 @@ func punto_dentro_de_lazo(pos_mundo: Vector3) -> bool:
 		return false
 	var pos_local: Vector3 = to_local(pos_mundo)
 	if lazo_en_dedo:
-		return pos_local.distance_to(centro_lazo_local) <= maxf(radio_lazo_real * 1.45, 0.060)
+		var rel_lazo: Vector3 = pos_local - centro_lazo_local
+		var perp_lazo: Vector3 = rel_lazo - eje_dedo_local * rel_lazo.dot(eje_dedo_local)
+		var prof_lazo: float = absf(rel_lazo.dot(eje_dedo_local))
+		return perp_lazo.length() <= maxf(radio_lazo_real * 1.10, 0.036) and prof_lazo <= 0.045
 	var dist_xz: float = Vector2(pos_local.x - centro_lazo_local.x, pos_local.z - centro_lazo_local.z).length()
 	var dist_y: float = absf(pos_local.y - centro_lazo_local.y)
 	return dist_xz <= maxf(radio_lazo_real * 1.35, 0.095) and dist_y <= 0.10
