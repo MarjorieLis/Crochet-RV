@@ -192,6 +192,7 @@ var reproductor_voz_ovillin: AudioStreamPlayer
 var voces_ovillin: Dictionary = {}
 var ultimo_clip_ovillin: String = ""
 var aviso_repeticion_dicho: bool = false
+var reproduciendo_bienvenida: bool = false
 var pos_inicio_jalon_nudo: Vector3 = Vector3.ZERO
 
 
@@ -251,7 +252,11 @@ func _ready() -> void:
 	_crear_elementos_ui_3d()
 	_crear_guia_visual_postura()
 	_actualizar_ui_paso()
-	_hablar_ovillin("¡Hola! Soy Ovillín. Toma el ganchillo con tu mano derecha y lleva el anillo dorado de tu índice izquierdo al aro brillante sobre la lana.")
+	reproduciendo_bienvenida = true
+	_reproducir_clip_ovillin(
+		"bienvenida",
+		"¡Hola! Bienvenido a Crochet RV. Soy Ovillín, tu guía virtual. Aprenderás postura, nudo deslizado, cadeneta, punto bajo y tu primera hilera completa."
+	)
 
 
 func _process(delta: float) -> void:
@@ -985,6 +990,10 @@ func _hablar_ovillin(texto: String) -> void:
 	var limpio: String = _limpiar_texto_voz(texto)
 	if limpio.is_empty() or limpio == ultimo_texto_hablado:
 		return
+	if reproduciendo_bienvenida:
+		if reproductor_voz_ovillin and reproductor_voz_ovillin.playing and mano_der["agarrando"] != "ganchillo":
+			return
+		reproduciendo_bienvenida = false
 	ultimo_texto_hablado = limpio
 	if ovillin_globo:
 		ovillin_globo.text = "Ovillín: " + limpio
