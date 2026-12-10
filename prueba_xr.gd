@@ -186,6 +186,7 @@ var pausa_post_enganche: float = 0.0
 var reproductor_voz_ovillin: AudioStreamPlayer
 var voces_ovillin: Dictionary = {}
 var ultimo_clip_ovillin: String = ""
+var aviso_repeticion_dicho: bool = false
 
 
 func _notification(what: int) -> void:
@@ -903,7 +904,7 @@ func _cargar_voces_ovillin() -> void:
 		"nudo_estirar", "nudo_lazo", "nudo_meter", "nudo_enganchar", "nudo_sacar", "nudo_ajustar",
 		"cadeneta_lazada", "cadeneta_pasar",
 		"pb_entrar", "pb_lazada1", "pb_sacar1", "pb_lazada2", "pb_cerrar",
-		"recompensa", "completado",
+		"recompensa", "completado", "repite_pasos",
 	]
 	for k in claves:
 		var ruta: String = "res://assets/voz/%s.wav" % k
@@ -969,6 +970,23 @@ func _hablar_ovillin(texto: String) -> void:
 		ovillin_globo.text = "Ovillín: " + limpio
 
 	var clave_clip: String = _resolver_clave_voz_ovillin(limpio)
+	var en_repeticion: bool = (
+		hilo_xr != null
+		and clave_clip not in ["bienvenida", "recompensa", "completado", ""]
+		and (
+			(leccion_activa == LeccionActiva.CADENETA and hilo_xr.cantidad_cadenetas >= 1 and paso_cadeneta != PasoCadeneta.COMPLETADO)
+			or (leccion_activa == LeccionActiva.PUNTO_BAJO and hilo_xr.cantidad_puntos_bajos >= 1 and paso_punto_bajo != PasoPuntoBajo.COMPLETADO)
+		)
+	)
+	if en_repeticion:
+		if not aviso_repeticion_dicho and voces_ovillin.has("repite_pasos") and reproductor_voz_ovillin:
+			aviso_repeticion_dicho = true
+			ultimo_clip_ovillin = "repite_pasos"
+			reproductor_voz_ovillin.stop()
+			reproductor_voz_ovillin.stream = voces_ovillin["repite_pasos"]
+			reproductor_voz_ovillin.play()
+		return
+
 	if not clave_clip.is_empty() and voces_ovillin.has(clave_clip):
 		if clave_clip != ultimo_clip_ovillin and reproductor_voz_ovillin:
 			ultimo_clip_ovillin = clave_clip
@@ -2339,6 +2357,7 @@ func _continuar_a_cadeneta() -> void:
 	enhebrado_indice_ok = false
 	altura_enganche_izq = -1.0
 	pausa_post_enganche = 0.0
+	aviso_repeticion_dicho = false
 	tiempo_postura_estable = 0.0
 	_reiniciar_vuelta_lazada()
 	if progreso_xr:
@@ -2359,6 +2378,7 @@ func _continuar_a_punto_bajo() -> void:
 	_limpiar_correccion()
 	leccion_activa = LeccionActiva.PUNTO_BAJO
 	paso_punto_bajo = PasoPuntoBajo.ENTRAR_ESLABON
+	aviso_repeticion_dicho = false
 	_reiniciar_vuelta_lazada()
 	if progreso_xr:
 		progreso_xr.iniciar_etapa()
@@ -2382,6 +2402,7 @@ func _reiniciar_leccion() -> void:
 	tiempo_transicion_pb = -1.0
 	tiempo_postura_estable = 0.0
 	cooldown_paso_crochet = 0.0
+	aviso_repeticion_dicho = false
 	_limpiar_correccion()
 	ovillo.transform = tf_inicial_ovillo
 	ganchillo.transform = tf_inicial_ganchillo
