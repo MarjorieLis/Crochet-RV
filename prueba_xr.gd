@@ -77,8 +77,8 @@ const TOTAL_ESLABONES_CADENETA: int = 3
 const TOTAL_PUNTOS_BAJOS: int = 2
 const RETO_ESLABONES_CADENETA: int = 8
 const RETO_PUNTOS_BAJOS: int = 7
-const DISTANCIA_JALON_CADENETA: float = 0.090
-const ANGULO_LAZADA_CADENETA: float = 1.55
+const DISTANCIA_JALON_CADENETA: float = 0.105
+const ANGULO_LAZADA_CADENETA: float = 2.55
 const COOLDOWN_PASO_CROCHET: float = 1.25
 const DURACION_CICLO_DEMO: float = 12.0
 const DURACION_CICLO_DEMO_PB: float = 22.0
@@ -199,6 +199,8 @@ var ultimo_clip_ovillin: String = ""
 var aviso_repeticion_dicho: bool = false
 var reproduciendo_bienvenida: bool = false
 var pos_inicio_jalon_nudo: Vector3 = Vector3.ZERO
+var tiempo_confirmacion_paso: float = 0.0
+var tiempo_enhebrado_dedo: float = 0.0
 
 
 func _notification(what: int) -> void:
@@ -742,8 +744,9 @@ func _crear_anillo_guiahilo() -> void:
 
 
 func _actualizar_anillo_guiahilo() -> void:
-	if anillo_guiahilo == null:
-		return
+	if anillo_guiahilo:
+		anillo_guiahilo.visible = false
+	return
 	var mostrar: bool = (
 		not modo_demo
 		and not mostrando_resumen
@@ -924,7 +927,7 @@ func _actualizar_ovillin(delta: float) -> void:
 func _cargar_voces_ovillin() -> void:
 	voces_ovillin.clear()
 	var claves: Array[String] = [
-		"bienvenida", "postura_ganchillo", "postura_anillo", "postura_tensar", "postura_mantener",
+		"bienvenida", "postura_ganchillo", "postura_menique", "postura_anular", "postura_anillo", "postura_tensar", "postura_mantener",
 		"nudo_estirar", "nudo_lazo", "nudo_meter", "nudo_enganchar", "nudo_sacar", "nudo_ajustar",
 		"cadeneta_lazada", "cadeneta_pasar",
 		"pb_entrar", "pb_lazada1", "pb_sacar1", "pb_lazada2", "pb_cerrar",
@@ -951,6 +954,10 @@ func _resolver_clave_voz_ovillin(limpio: String) -> String:
 		return ""
 	if t.contains("toma el ganchillo") or t.contains("primero toma el ganchillo"):
 		return "postura_ganchillo"
+	if t.contains("meñique"):
+		return "postura_menique"
+	if t.contains("anular"):
+		return "postura_anular"
 	if t.contains("anillo guía-hilo") and t.contains("acerca"):
 		return "postura_anillo"
 	if t.contains("levanta tu") or t.contains("tensa con tu índice"):
@@ -1225,7 +1232,7 @@ func _actualizar_guia_visual_postura() -> void:
 		return
 
 	var gancho_ok_g: bool = mano_der["agarrando"] == "ganchillo"
-	var subpaso: int = 1 if not gancho_ok_g else (2 if not enhebrado_menique_ok else 3)
+	var subpaso: int = 1 if not gancho_ok_g else (2 if not enhebrado_menique_ok else (3 if not enhebrado_anular_ok else 4))
 
 	var bob: float = sin(tiempo_anim * 4.5) * 0.006
 	if subpaso == 1:
@@ -1233,20 +1240,25 @@ func _actualizar_guia_visual_postura() -> void:
 		etiqueta_objetivo_3d.modulate = Color(1.0, 0.90, 0.42, 1.0)
 		etiqueta_objetivo_3d.global_position = ganchillo.to_global(Vector3(0.0, -0.035, 0.0)) + Vector3(0.0, 0.055 + bob, 0.0)
 	elif subpaso == 2 and hilo_xr:
-		var centro_h: Vector3 = ovillo.global_position.lerp(hilo_xr.obtener_punta_global(), 0.52)
-		etiqueta_objetivo_3d.text = "Toca aquí ↓"
+		var centro_h: Vector3 = ovillo.global_position.lerp(hilo_xr.obtener_punta_global(), 0.50)
+		etiqueta_objetivo_3d.text = "1. Meñique ↓"
 		etiqueta_objetivo_3d.modulate = Color(0.45, 0.94, 1.0, 1.0)
 		etiqueta_objetivo_3d.global_position = centro_h + Vector3(0.0, 0.052 + bob, 0.0)
+	elif subpaso == 3 and hilo_xr:
+		var p_anu_etq: Vector3 = mano_izq.get("anular_punta", ovillo.global_position + Vector3(0.06, 0.08, 0.06))
+		etiqueta_objetivo_3d.text = "2. Anular ↓"
+		etiqueta_objetivo_3d.modulate = Color(0.45, 0.94, 1.0, 1.0)
+		etiqueta_objetivo_3d.global_position = p_anu_etq + Vector3(0.0, 0.055 + bob, 0.0)
 	else:
 		var p_ind_etq: Vector3 = mano_izq.get("punta_indice", ovillo.global_position + Vector3(0.08, 0.10, 0.08))
 		if pausa_post_enganche > 0.0:
-			etiqueta_objetivo_3d.text = "¡Listo! Sube ↑"
+			etiqueta_objetivo_3d.text = "¡Bien! Sube índice ↑"
 			etiqueta_objetivo_3d.modulate = Color(0.55, 1.0, 0.72, 1.0)
 		elif enhebrado_indice_ok:
 			etiqueta_objetivo_3d.text = "¡Mantén! ✓"
 			etiqueta_objetivo_3d.modulate = Color(0.42, 1.0, 0.62, 1.0)
 		else:
-			etiqueta_objetivo_3d.text = "Sube ↑"
+			etiqueta_objetivo_3d.text = "3. Sube índice ↑"
 			etiqueta_objetivo_3d.modulate = Color(0.52, 0.98, 0.68, 1.0)
 		etiqueta_objetivo_3d.global_position = p_ind_etq + Vector3(0.0, 0.055 + bob, 0.0)
 
@@ -2058,31 +2070,41 @@ func _evaluar_paso_leccion(delta: float) -> void:
 			if cooldown_paso_crochet > 0.0:
 				return
 			if gancho_ok_nudo and hilo_xr.punto_dentro_de_lazo(punta_ganchillo):
-				_limpiar_correccion()
-				if progreso_xr:
-					progreso_xr.registrar_paso_completado("nudo", "meter_ganchillo")
-				paso_actual = PasoLeccion.ENGANCHAR_HEBRA
-				cooldown_paso_crochet = 0.55
-				if sonido_xr:
-					sonido_xr.reproducir_paso()
-				_actualizar_ui_paso()
+				tiempo_confirmacion_paso += delta
+				if tiempo_confirmacion_paso >= 0.22:
+					tiempo_confirmacion_paso = 0.0
+					_limpiar_correccion()
+					if progreso_xr:
+						progreso_xr.registrar_paso_completado("nudo", "meter_ganchillo")
+					paso_actual = PasoLeccion.ENGANCHAR_HEBRA
+					cooldown_paso_crochet = 0.55
+					if sonido_xr:
+						sonido_xr.reproducir_paso()
+					_actualizar_ui_paso()
+			else:
+				tiempo_confirmacion_paso = maxf(0.0, tiempo_confirmacion_paso - delta * 2.0)
 
 		PasoLeccion.ENGANCHAR_HEBRA:
 			if cooldown_paso_crochet > 0.0 or not gancho_ok_nudo:
 				return
 			var dist_hebra: float = punta_ganchillo.distance_to(hilo_xr.obtener_punto_hebra_trabajo_global())
 			if dist_hebra <= 0.038:
-				_limpiar_correccion()
-				if progreso_xr:
-					progreso_xr.registrar_paso_completado("nudo", "enganchar_hebra")
-				hilo_xr.enganchar_con_ganchillo(ganchillo)
-				_soltar_objeto_si_agarrado("hilo")
-				pos_inicio_jalon_nudo = punta_ganchillo
-				paso_actual = PasoLeccion.SACAR_LAZADA
-				cooldown_paso_crochet = 0.45
-				if sonido_xr:
-					sonido_xr.reproducir_paso()
-				_actualizar_ui_paso()
+				tiempo_confirmacion_paso += delta
+				if tiempo_confirmacion_paso >= 0.22:
+					tiempo_confirmacion_paso = 0.0
+					_limpiar_correccion()
+					if progreso_xr:
+						progreso_xr.registrar_paso_completado("nudo", "enganchar_hebra")
+					hilo_xr.enganchar_con_ganchillo(ganchillo)
+					_soltar_objeto_si_agarrado("hilo")
+					pos_inicio_jalon_nudo = punta_ganchillo
+					paso_actual = PasoLeccion.SACAR_LAZADA
+					cooldown_paso_crochet = 0.45
+					if sonido_xr:
+						sonido_xr.reproducir_paso()
+					_actualizar_ui_paso()
+			else:
+				tiempo_confirmacion_paso = maxf(0.0, tiempo_confirmacion_paso - delta * 2.0)
 
 		PasoLeccion.SACAR_LAZADA:
 			if cooldown_paso_crochet > 0.0:
@@ -2149,8 +2171,11 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 	var gancho_levantado: bool = gancho_ok and (leccion_activa != LeccionActiva.POSTURA or ganchillo.global_position.y >= 0.835)
 	if not (gancho_levantado and mano_izq["disponible"]):
 		tiempo_postura_estable = maxf(0.0, tiempo_postura_estable - delta)
+		tiempo_enhebrado_dedo = 0.0
 		return false
 
+	var p_men: Vector3 = mano_izq.get("menique", mano_izq.get("palma", Vector3.ZERO))
+	var p_anu: Vector3 = mano_izq.get("anular_punta", mano_izq.get("palma", Vector3.ZERO))
 	var p_ind: Vector3 = mano_izq.get("punta_indice", Vector3.ZERO)
 	var p_pal: Vector3 = mano_izq.get("palma", Vector3.ZERO)
 	var ancla_ovillo: Vector3 = ovillo.global_position
@@ -2160,29 +2185,64 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 		else hilo_xr.obtener_segmento_hebra_cadeneta_global()[1]
 	)
 
-	# Paso A: acercar deliberadamente el anillo dorado del índice izquierdo a la hebra tendida.
+	# Paso A (real): pasar la hebra primero por el dedo meñique izquierdo.
 	if not enhebrado_menique_ok:
-		var punto_cercano_ind: Vector3 = Geometry3D.get_closest_point_to_segment(p_ind, ancla_ovillo, p_extremo)
-		var radio_enganche: float = 0.080 if leccion_activa == LeccionActiva.POSTURA else 0.120
-		if p_ind.distance_to(punto_cercano_ind) <= radio_enganche:
-			enhebrado_menique_ok = true
-			enhebrado_anular_ok = true
-			altura_enganche_izq = p_ind.y
-			pausa_post_enganche = 1.05 if leccion_activa == LeccionActiva.POSTURA else 0.35
-			if sonido_xr:
-				sonido_xr.reproducir_paso()
-			_actualizar_ui_paso()
+		if aro_enhebrado_1:
+			aro_enhebrado_1.visible = true
+			aro_enhebrado_1.global_position = p_men
+		var punto_cercano_men: Vector3 = Geometry3D.get_closest_point_to_segment(p_men, ancla_ovillo, p_extremo)
+		var radio_men: float = 0.075 if leccion_activa == LeccionActiva.POSTURA else 0.110
+		if p_men.distance_to(punto_cercano_men) <= radio_men:
+			tiempo_enhebrado_dedo += delta
+			if tiempo_enhebrado_dedo >= 0.25:
+				tiempo_enhebrado_dedo = 0.0
+				enhebrado_menique_ok = true
+				if leccion_activa == LeccionActiva.POSTURA:
+					hilo_xr.actualizar_guia_enhebrado(true, false, false, p_men, p_anu, p_ind, p_pal)
+				if sonido_xr:
+					sonido_xr.reproducir_paso()
+				_actualizar_ui_paso()
+		else:
+			tiempo_enhebrado_dedo = maxf(0.0, tiempo_enhebrado_dedo - delta)
+		return false
+
+	# Paso B (real): cruzar la hebra sobre el dedo anular izquierdo.
+	if not enhebrado_anular_ok:
+		if leccion_activa == LeccionActiva.POSTURA:
+			hilo_xr.actualizar_guia_enhebrado(true, false, false, p_men, p_anu, p_ind, p_pal)
+		if aro_enhebrado_2:
+			aro_enhebrado_2.visible = true
+			aro_enhebrado_2.global_position = p_anu
+		var punto_cercano_anu: Vector3 = Geometry3D.get_closest_point_to_segment(p_anu, ancla_ovillo, p_extremo)
+		var radio_anu: float = 0.080 if leccion_activa == LeccionActiva.POSTURA else 0.115
+		if p_anu.distance_to(punto_cercano_anu) <= radio_anu or p_anu.distance_to(p_men) <= 0.065:
+			tiempo_enhebrado_dedo += delta
+			if tiempo_enhebrado_dedo >= 0.28:
+				tiempo_enhebrado_dedo = 0.0
+				enhebrado_anular_ok = true
+				altura_enganche_izq = p_ind.y
+				pausa_post_enganche = 0.85 if leccion_activa == LeccionActiva.POSTURA else 0.30
+				if leccion_activa == LeccionActiva.POSTURA:
+					hilo_xr.actualizar_guia_enhebrado(true, true, true, p_men, p_anu, p_ind, p_pal)
+				if sonido_xr:
+					sonido_xr.reproducir_paso()
+				_actualizar_ui_paso()
+		else:
+			tiempo_enhebrado_dedo = maxf(0.0, tiempo_enhebrado_dedo - delta)
 		return false
 
 	if leccion_activa == LeccionActiva.POSTURA:
-		hilo_xr.actualizar_guia_enhebrado(false, false, true, Vector3.ZERO, Vector3.ZERO, p_ind, p_pal)
+		hilo_xr.actualizar_guia_enhebrado(true, true, true, p_men, p_anu, p_ind, p_pal)
+	if aro_enhebrado_3:
+		aro_enhebrado_3.visible = true
+		aro_enhebrado_3.global_position = p_ind
 
 	if pausa_post_enganche > 0.0:
 		pausa_post_enganche = maxf(0.0, pausa_post_enganche - delta)
 		altura_enganche_izq = minf(altura_enganche_izq, p_ind.y)
 		return false
 
-	# Paso B: levantar el índice izquierdo sobre la palma manteniendo ambas manos en posición cómoda.
+	# Paso C (real): levantar el índice izquierdo sobre la palma para tensar la lana (meñique -> anular -> índice).
 	var subio_indice: bool = (
 		(altura_enganche_izq > 0.0 and p_ind.y >= altura_enganche_izq + 0.036)
 		and (leccion_activa != LeccionActiva.POSTURA or (p_ind.y >= p_pal.y + 0.025 and p_ind.distance_to(ganchillo.global_position) <= 0.42))
@@ -2318,17 +2378,22 @@ func _evaluar_paso_punto_bajo(punta_ganchillo: Vector3) -> void:
 			if gancho_ok:
 				var diff_esl: Vector3 = punta_ganchillo - pos_esl
 				var dist_xy: float = Vector2(diff_esl.x, diff_esl.y).length()
-				var profundidad_ok: bool = diff_esl.z <= 0.010 and diff_esl.z >= -0.120
-				if dist_xy <= 0.062 and profundidad_ok:
-					_limpiar_correccion()
-					if progreso_xr:
-						progreso_xr.registrar_paso_completado("punto_bajo", "entrar_eslabon")
-					hilo_xr.entrar_eslabon_pb()
-					paso_punto_bajo = PasoPuntoBajo.PRIMERA_LAZADA
-					cooldown_paso_crochet = 0.35
-					if sonido_xr:
-						sonido_xr.reproducir_paso()
-					_actualizar_ui_paso()
+				var profundidad_ok: bool = diff_esl.z <= -0.015 and diff_esl.z >= -0.120
+				if dist_xy <= 0.044 and profundidad_ok:
+					tiempo_confirmacion_paso += get_process_delta_time()
+					if tiempo_confirmacion_paso >= 0.20:
+						tiempo_confirmacion_paso = 0.0
+						_limpiar_correccion()
+						if progreso_xr:
+							progreso_xr.registrar_paso_completado("punto_bajo", "entrar_eslabon")
+						hilo_xr.entrar_eslabon_pb()
+						paso_punto_bajo = PasoPuntoBajo.PRIMERA_LAZADA
+						cooldown_paso_crochet = 0.35
+						if sonido_xr:
+							sonido_xr.reproducir_paso()
+						_actualizar_ui_paso()
+				else:
+					tiempo_confirmacion_paso = maxf(0.0, tiempo_confirmacion_paso - get_process_delta_time() * 2.0)
 
 		PasoPuntoBajo.PRIMERA_LAZADA:
 			if not (tension_ok and gancho_ok):
@@ -3288,11 +3353,13 @@ func _actualizar_mensaje_general() -> void:
 		else:
 			var gancho_ok_p: bool = mano_der["agarrando"] == "ganchillo"
 			if not gancho_ok_p:
-				texto = "Postura (1/3): Toma el ganchillo\nSujeta el mango verde del ganchillo tipo lápiz con tu mano derecha"
+				texto = "Postura (1/4): Toma el ganchillo\nSujeta y levanta el mango verde tipo lápiz con tu mano derecha"
 			elif not enhebrado_menique_ok:
-				texto = "Postura (2/3): Engancha la hebra en tu anillo guía-hilo\nAcerca el anillo dorado de tu dedo índice izquierdo a la hebra"
+				texto = "Postura (2/4): Pasa la lana por tu dedo meñique izquierdo\nAcerca tu dedo meñique izquierdo a la hebra"
+			elif not enhebrado_anular_ok:
+				texto = "Postura (3/4): Cruza la lana sobre tu dedo anular izquierdo\nPasa la hebra por encima del dedo anular"
 			elif not enhebrado_indice_ok:
-				texto = "Postura (3/3): Tensa con tu índice izquierdo\nLevanta tu dedo índice izquierdo para tensar la lana que pasa por el anillo"
+				texto = "Postura (4/4): Tensa con tu índice izquierdo\nLevanta tu dedo índice izquierdo para tensar la lana"
 			else:
 				texto = "Postura: ¡Perfecto! Mantén la tensión un segundo (%d%%)" % pct
 		_aplicar_mensaje_tablero(texto)
@@ -3339,11 +3406,13 @@ func _actualizar_mensaje_general() -> void:
 				if not gancho_ok:
 					texto = "%s: Primero toma el ganchillo\nSujeta el mango verde con tu mano derecha" % prefijo_cad
 				elif not enhebrado_menique_ok:
-					texto = "%s: Engancha la hebra en tu anillo guía-hilo\nAcerca el anillo dorado de tu índice izquierdo a la hebra" % prefijo_cad
+					texto = "%s: Pasa la lana por tu dedo meñique izquierdo\nAcerca tu meñique izquierdo a la hebra" % prefijo_cad
+				elif not enhebrado_anular_ok:
+					texto = "%s: Pasa la lana sobre tu dedo anular izquierdo\nCruza la hebra por tu dedo anular" % prefijo_cad
 				elif not enhebrado_indice_ok:
-					texto = "%s: Levanta tu índice izquierdo\nEleva el anillo guía-hilo para tensar la lana" % prefijo_cad
+					texto = "%s: Levanta tu índice izquierdo\nEleva tu dedo índice para tensar la lana" % prefijo_cad
 				else:
-					texto = "%s: ¡Hebra lista en el anillo!\nMantén firme para tejer la cadeneta..." % prefijo_cad
+					texto = "%s: ¡Hebra tensa y lista!\nMantén firme para tejer la cadeneta..." % prefijo_cad
 			PasoCadeneta.TOMAR_LAZADA:
 				texto = _mensaje_faltante_postura(prefijo_cad, tension_ok, gancho_ok)
 				if texto.is_empty():
