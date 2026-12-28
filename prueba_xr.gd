@@ -2705,8 +2705,10 @@ func _actualizar_trayectoria_guia(puntos_ruta: Array[Vector3], progreso: float) 
 	var total_n: int = trayectoria_nodos.size()
 	var segs: int = puntos_ruta.size() - 1
 	var prog_c: float = clampf(progreso, 0.0, 1.0)
-	var idx_actual: int = mini(total_n - 1, int(floor(prog_c * float(total_n))))
-	var pulso: float = 1.0 + sin(tiempo_anim * 6.5) * 0.28
+	var idx_hecho: int = int(floor(prog_c * float(total_n)))
+	var restantes: int = maxi(1, total_n - idx_hecho)
+	var idx_onda: int = mini(total_n - 1, idx_hecho + int(floor(fmod(tiempo_anim * 1.35, 1.0) * float(restantes))))
+	var pulso: float = 1.0 + sin(tiempo_anim * 7.5) * 0.30
 	for i in range(total_n):
 		var nodo_t: MeshInstance3D = trayectoria_nodos[i]
 		if nodo_t == null:
@@ -2718,17 +2720,17 @@ func _actualizar_trayectoria_guia(puntos_ruta: Array[Vector3], progreso: float) 
 		nodo_t.visible = true
 		nodo_t.global_position = puntos_ruta[s_idx].lerp(puntos_ruta[s_idx + 1], s_frac)
 		var mat_t := nodo_t.material_override as StandardMaterial3D
-		if i < idx_actual:
+		if i < idx_hecho:
 			if mat_t:
-				mat_t.albedo_color = Color(0.24, 0.90, 0.52, 0.90)
-			nodo_t.scale = Vector3(0.85, 0.85, 0.85)
-		elif i == idx_actual:
+				mat_t.albedo_color = Color(0.24, 0.92, 0.52, 0.92)
+			nodo_t.scale = Vector3(0.88, 0.88, 0.88)
+		elif i == idx_onda:
 			if mat_t:
-				mat_t.albedo_color = Color(1.0, 0.84, 0.24, 0.98)
-			nodo_t.scale = Vector3(1.35 * pulso, 1.35 * pulso, 1.35 * pulso)
+				mat_t.albedo_color = Color(1.0, 0.86, 0.18, 1.0)
+			nodo_t.scale = Vector3(1.50 * pulso, 1.50 * pulso, 1.50 * pulso)
 		else:
 			if mat_t:
-				mat_t.albedo_color = Color(0.20, 0.76, 1.0, 0.72)
+				mat_t.albedo_color = Color(0.20, 0.78, 1.0, 0.72)
 			nodo_t.scale = Vector3.ONE
 
 
