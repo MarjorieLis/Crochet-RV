@@ -73,7 +73,7 @@ tracker = &"right_hand"
 
 [node name="SeguimientoIzquierdo" type="XRNode3D" parent="XROrigin3D" unique_id=1326273544]
 tracker = &"/user/hand_tracker/left"
-show_when_tracked = true
+show_when_tracked = false
 
 [node name="LeftHandHumanoid2" parent="XROrigin3D/SeguimientoIzquierdo" unique_id=919813003 instance=ExtResource("2_sx4xa")]
 
@@ -88,7 +88,7 @@ shape = SubResource("SphereShape3D_6ivru")
 
 [node name="SeguimientoDerecho" type="XRNode3D" parent="XROrigin3D" unique_id=1726022125]
 tracker = &"/user/hand_tracker/right"
-show_when_tracked = true
+show_when_tracked = false
 
 [node name="RightHandHumanoid2" parent="XROrigin3D/SeguimientoDerecho" unique_id=175923083 instance=ExtResource("3_7tcfj")]
 

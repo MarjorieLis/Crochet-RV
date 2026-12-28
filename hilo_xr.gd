@@ -352,11 +352,11 @@ func evaluar_enrollado_en_dedo(pos_dedo_mundo: Vector3, eje_dedo_mundo: Vector3,
 	actualizar_dedo_nudo(pos_dedo_mundo, eje_dedo_mundo)
 	var punta_loc: Vector3 = to_local(pos_punta_mundo)
 	var rel: Vector3 = punta_loc - centro_dedo_local
-	if rel.length() > 0.165:
-		if rel.length() > 0.24:
-			angulo_dedo_acumulado = maxf(0.0, angulo_dedo_acumulado - 0.03)
+	if rel.length() > 0.18:
+		if rel.length() > 0.28:
+			angulo_dedo_acumulado = maxf(0.0, angulo_dedo_acumulado - 0.008)
 		vec_dedo_anterior = Vector3.ZERO
-		progreso_trazo_lazo = clampf(absf(angulo_dedo_acumulado) / 5.0, 0.0, 1.0)
+		progreso_trazo_lazo = clampf(absf(angulo_dedo_acumulado) / 3.8, 0.0, 1.0)
 		_reconstruir_enrollado_progresivo(punta_loc)
 		_actualizar_malla()
 		return false
@@ -368,7 +368,7 @@ func evaluar_enrollado_en_dedo(pos_dedo_mundo: Vector3, eje_dedo_mundo: Vector3,
 			angulo_dedo_acumulado += clampf(d_ang, -0.45, 0.45)
 		vec_dedo_anterior = perp
 
-	progreso_trazo_lazo = clampf(absf(angulo_dedo_acumulado) / 5.0, 0.0, 1.0)
+	progreso_trazo_lazo = clampf(absf(angulo_dedo_acumulado) / 3.8, 0.0, 1.0)
 	if progreso_trazo_lazo >= 0.99:
 		estado_hilo = EstadoHilo.LAZO_FORMADO
 		lazo_en_dedo = true

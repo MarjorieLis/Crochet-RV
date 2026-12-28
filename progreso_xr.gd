@@ -36,7 +36,7 @@ func reiniciar_metricas_sesion() -> void:
 
 
 func reiniciar_niveles_activos() -> void:
-	if not sesion_guardada_en_historial and (not pasos_detalle.is_empty() or tiempo_total_sesion >= 5.0):
+	if not sesion_guardada_en_historial and (not pasos_detalle.is_empty() or tiempo_total_sesion >= 10.0):
 		guardar_sesion_en_historial(false)
 		datos["siguiente_participante"] = int(datos.get("siguiente_participante", 1)) + 1
 
@@ -267,7 +267,7 @@ func guardar_sesion_en_historial(completa: bool) -> void:
 	var f_csv := FileAccess.open(RUTA_CSV, FileAccess.READ_WRITE if not necesita_encabezado else FileAccess.WRITE)
 	if f_csv:
 		if necesita_encabezado:
-			f_csv.store_line("participante,fecha_hora,completa,estrellas_totales,tiempo_total_s,t_postura_s,t_nudo_s,t_cadeneta_s,t_punto_bajo_s,err_postura,err_nudo,err_cadeneta,err_punto_bajo,pasos_detalle")
+			f_csv.store_line("participante,fecha_hora,completa,estrellas_totales,tiempo_total_s,t_postura_s,t_nudo_s,t_cadeneta_s,t_punto_bajo_s,t_hilera_s,err_postura,err_nudo,err_cadeneta,err_punto_bajo,err_hilera,pasos_detalle")
 		else:
 			f_csv.seek_end()
 
@@ -285,10 +285,12 @@ func guardar_sesion_en_historial(completa: bool) -> void:
 			"%.1f" % float(tiempos_sesion_etapa.get("nudo", 0.0)),
 			"%.1f" % float(tiempos_sesion_etapa.get("cadeneta", 0.0)),
 			"%.1f" % float(tiempos_sesion_etapa.get("punto_bajo", 0.0)),
+			"%.1f" % float(tiempos_sesion_etapa.get("hilera", 0.0)),
 			str(int(errores_sesion_etapa.get("postura", 0))),
 			str(int(errores_sesion_etapa.get("nudo", 0))),
 			str(int(errores_sesion_etapa.get("cadeneta", 0))),
 			str(int(errores_sesion_etapa.get("punto_bajo", 0))),
+			str(int(errores_sesion_etapa.get("hilera", 0))),
 			'"' + "; ".join(pasos_resumen) + '"',
 		]
 		f_csv.store_line(",".join(fila))

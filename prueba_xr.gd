@@ -56,17 +56,18 @@ var xr_interface: XRInterface
 @onready var mensaje: Label3D = $EstacionCrochet/MensajeDeteccion
 
 const DISTANCIA_DETECCION_OVILLO: float = 0.32
-const DISTANCIA_DETECCION_GANCHILLO: float = 0.14
-const DISTANCIA_DETECCION_HILO: float = 0.14
+const DISTANCIA_DETECCION_GANCHILLO: float = 0.165
+const DISTANCIA_DETECCION_HILO: float = 0.165
 const SEMI_LONGITUD_GANCHILLO: float = 0.082
 const Y_PUNTA_GANCHILLO: float = 0.064
 
-const UMBRAL_PINZA_CERRAR: float = 0.045
-const UMBRAL_PINZA_ABRIR: float = 0.068
-const UMBRAL_PINZA_CERRAR_GANCHILLO: float = 0.048
-const UMBRAL_PINZA_ABRIR_GANCHILLO: float = 0.078
-const TIEMPO_GRACIA_AGARRE: float = 0.15
-const TIEMPO_GRACIA_GANCHILLO: float = 0.20
+const UMBRAL_PINZA_CERRAR: float = 0.052
+const UMBRAL_PINZA_ABRIR: float = 0.078
+const UMBRAL_PINZA_CERRAR_GANCHILLO: float = 0.055
+const UMBRAL_PINZA_ABRIR_GANCHILLO: float = 0.088
+const TIEMPO_GRACIA_AGARRE: float = 0.48
+const TIEMPO_GRACIA_GANCHILLO: float = 0.65
+const TIEMPO_GRACIA_MANO_VISIBLE: float = 0.65
 const COOLDOWN_SOLTAR: float = 0.45
 
 const ANCHO_BARRA_PROGRESO: float = 0.78
@@ -166,6 +167,10 @@ var boton_demo_xr: MeshInstance3D
 var etiqueta_demo_xr: Label3D
 var boton_reiniciar_xr: MeshInstance3D
 var boton_resumen_xr: MeshInstance3D
+var boton_pausa_xr: MeshInstance3D
+var etiqueta_pausa_xr: Label3D
+var boton_repetir_voz_xr: MeshInstance3D
+var en_pausa: bool = false
 var boton_postura_xr: MeshInstance3D
 var boton_nudo_xr: MeshInstance3D
 var boton_cadeneta_xr: MeshInstance3D
@@ -198,7 +203,7 @@ var pos_inicio_jalon_nudo: Vector3 = Vector3.ZERO
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
-		if progreso_xr and (not progreso_xr.pasos_detalle.is_empty() or progreso_xr.tiempo_total_sesion >= 5.0):
+		if progreso_xr and (not progreso_xr.pasos_detalle.is_empty() or progreso_xr.tiempo_total_sesion >= 10.0):
 			progreso_xr.guardar_sesion_en_historial(false)
 
 
@@ -278,7 +283,9 @@ func _process(delta: float) -> void:
 	_actualizar_mano(mano_der, mano_izq, delta)
 	_evaluar_botones_3d()
 
-	if modo_demo:
+	if en_pausa:
+		pass
+	elif modo_demo:
 		_actualizar_modo_demo(delta)
 	elif mostrando_transicion:
 		tiempo_auto_continuar -= delta
@@ -354,6 +361,7 @@ func _crear_estado_mano(
 		"palma": Vector3.ZERO,
 		"disponible": false,
 		"tiempo_sin_pinza": 0.0,
+		"tiempo_sin_tracking": 0.0,
 		"cooldown_soltar": 0.0,
 		"offset_pos": Vector3.ZERO,
 		"offset_transform": Transform3D.IDENTITY,
@@ -366,9 +374,9 @@ func _crear_elementos_ui_3d() -> void:
 
 	_crear_ambientacion_taller()
 
-	# Pizarra superior compacta dentro del campo de visión cómodo en Quest 3.
+	# Pizarra superior a altura ergonómica para niños sentados (evita fatiga de cuello).
 	var tablero_raiz := Node3D.new()
-	tablero_raiz.position = Vector3(0.0, 1.54, -1.72)
+	tablero_raiz.position = Vector3(0.0, 1.44, -1.72)
 	estacion.add_child(tablero_raiz)
 
 	var mat_tablero := StandardMaterial3D.new()
@@ -413,7 +421,7 @@ func _crear_elementos_ui_3d() -> void:
 	tablero_raiz.add_child(titulo_ui)
 
 	if mensaje:
-		mensaje.position = Vector3(0.0, 1.535, -1.70)
+		mensaje.position = Vector3(0.0, 1.435, -1.70)
 		mensaje.font_size = 23
 		mensaje.pixel_size = 0.00165
 		mensaje.outline_size = 5
@@ -422,7 +430,7 @@ func _crear_elementos_ui_3d() -> void:
 		mensaje.width = 760.0
 
 	var barra_raiz := Node3D.new()
-	barra_raiz.position = Vector3(0.0, 1.365, -1.68)
+	barra_raiz.position = Vector3(0.0, 1.295, -1.68)
 	estacion.add_child(barra_raiz)
 
 	var mat_fondo := StandardMaterial3D.new()
@@ -587,34 +595,38 @@ func _crear_elementos_ui_3d() -> void:
 		estacion.add_child(nodo_t)
 		trayectoria_nodos.append(nodo_t)
 
-	# Consola limpia de 3 botones en la esquina delantera derecha de la mesa, dentro del campo visual.
+	# Consola ergonómica en la esquina delantera derecha (más grande y cercana para niños).
 	var panel_botones := Node3D.new()
-	panel_botones.position = Vector3(0.47, 0.87, -1.36)
+	panel_botones.position = Vector3(0.45, 0.87, -1.32)
 	panel_botones.rotation = Vector3(-0.52, -0.24, 0.0)
-	panel_botones.scale = Vector3(0.72, 0.72, 0.72)
+	panel_botones.scale = Vector3(0.82, 0.82, 0.82)
 	estacion.add_child(panel_botones)
 
 	var mat_base_panel := StandardMaterial3D.new()
 	mat_base_panel.albedo_color = Color(0.10, 0.11, 0.16, 1.0)
 	mat_base_panel.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var malla_base_panel := BoxMesh.new()
-	malla_base_panel.size = Vector3(0.56, 0.11, 0.014)
+	malla_base_panel.size = Vector3(0.56, 0.195, 0.014)
 	var base_panel := MeshInstance3D.new()
 	base_panel.mesh = malla_base_panel
 	base_panel.material_override = mat_base_panel
-	base_panel.position = Vector3(0.0, 0.0, -0.010)
+	base_panel.position = Vector3(0.0, -0.036, -0.010)
 	panel_botones.add_child(base_panel)
 
-	boton_demo_xr = _crear_boton_3d(panel_botones, "Ver Demo", Vector3(-0.178, 0.0, 0.004), Color(0.82, 0.56, 0.18, 1.0), 0.155)
-	boton_reiniciar_xr = _crear_boton_3d(panel_botones, "Reiniciar", Vector3(0.0, 0.0, 0.004), Color(0.25, 0.54, 0.82, 1.0), 0.155)
-	boton_resumen_xr = _crear_boton_3d(panel_botones, "Resumen", Vector3(0.178, 0.0, 0.004), Color(0.58, 0.36, 0.78, 1.0), 0.155)
+	boton_demo_xr = _crear_boton_3d(panel_botones, "Ver Demo", Vector3(-0.178, 0.008, 0.004), Color(0.82, 0.56, 0.18, 1.0), 0.158)
+	boton_reiniciar_xr = _crear_boton_3d(panel_botones, "Reiniciar", Vector3(0.0, 0.008, 0.004), Color(0.25, 0.54, 0.82, 1.0), 0.158)
+	boton_resumen_xr = _crear_boton_3d(panel_botones, "Resumen", Vector3(0.178, 0.008, 0.004), Color(0.58, 0.36, 0.78, 1.0), 0.158)
 	etiqueta_demo_xr = boton_demo_xr.get_child(0) as Label3D
 
-	# Selector de etapas en la esquina delantera izquierda de la mesa, dentro del campo visual.
+	boton_pausa_xr = _crear_boton_3d(panel_botones, "Pausa", Vector3(-0.115, -0.078, 0.004), Color(0.24, 0.62, 0.56, 1.0), 0.21)
+	etiqueta_pausa_xr = boton_pausa_xr.get_child(0) as Label3D
+	boton_repetir_voz_xr = _crear_boton_3d(panel_botones, "Repetir voz", Vector3(0.115, -0.078, 0.004), Color(0.76, 0.44, 0.24, 1.0), 0.21)
+
+	# Selector de etapas en la esquina delantera izquierda (más grande y cercano para niños).
 	var panel_lecciones := Node3D.new()
-	panel_lecciones.position = Vector3(-0.47, 0.87, -1.36)
+	panel_lecciones.position = Vector3(-0.45, 0.87, -1.32)
 	panel_lecciones.rotation = Vector3(-0.52, 0.24, 0.0)
-	panel_lecciones.scale = Vector3(0.72, 0.72, 0.72)
+	panel_lecciones.scale = Vector3(0.82, 0.82, 0.82)
 	estacion.add_child(panel_lecciones)
 
 	var malla_base_lecc := BoxMesh.new()
@@ -1053,7 +1065,7 @@ func _limpiar_texto_voz(texto: String) -> String:
 
 func _crear_bandeja_recompensas() -> void:
 	bandeja_recompensas = Node3D.new()
-	bandeja_recompensas.position = Vector3(0.56, 1.24, -1.62)
+	bandeja_recompensas.position = Vector3(0.54, 1.18, -1.62)
 	bandeja_recompensas.rotation = Vector3(0.0, -0.22, 0.0)
 	estacion.add_child(bandeja_recompensas)
 
@@ -1482,31 +1494,42 @@ func _actualizar_mano(mano: Dictionary, otra_mano: Dictionary, delta: float) -> 
 	if seguimiento == null:
 		return
 
-	if not seguimiento.visible:
-		mano["disponible"] = false
-		if mano["agarrando"] != "":
-			mano["tiempo_sin_pinza"] += delta
-			if mano["tiempo_sin_pinza"] >= TIEMPO_GRACIA_AGARRE:
+	var datos_pinza: Dictionary = _obtener_datos_pinza(mano, seguimiento)
+	var pinza_disponible: bool = datos_pinza["disponible"]
+	if not pinza_disponible:
+		mano["tiempo_sin_tracking"] = float(mano.get("tiempo_sin_tracking", 0.0)) + delta
+		if mano["tiempo_sin_tracking"] >= TIEMPO_GRACIA_MANO_VISIBLE:
+			seguimiento.visible = false
+			mano["disponible"] = false
+			if mano["agarrando"] != "":
 				_soltar_de_mano(mano)
-		mano["cerca_de"] = ""
+			mano["cerca_de"] = ""
 		return
 
-	var datos_pinza: Dictionary = _obtener_datos_pinza(mano, seguimiento)
-	var punto_pinza: Vector3 = datos_pinza["punto"]
+	seguimiento.visible = true
+	mano["tiempo_sin_tracking"] = 0.0
+
+	var punto_raw: Vector3 = datos_pinza["punto"]
+	var suavizado: float = 0.58
+	var punto_pinza: Vector3 = (
+		mano["ultimo_punto"].lerp(punto_raw, suavizado)
+		if mano["disponible"] and mano["ultimo_punto"] != Vector3.ZERO
+		else punto_raw
+	)
 	var basis_mano: Basis = datos_pinza["basis"]
-	var pinza_disponible: bool = datos_pinza["disponible"]
 	var distancia_pinza: float = datos_pinza["distancia_dedos"]
 	var agarre_palma: bool = datos_pinza["agarre_palma"]
-	mano["disponible"] = pinza_disponible
+	var prev_disp: bool = mano["disponible"]
+	mano["disponible"] = true
 	mano["ultimo_punto"] = punto_pinza
-	mano["punta_indice"] = datos_pinza["punta_indice"]
+	mano["punta_indice"] = mano["punta_indice"].lerp(datos_pinza["punta_indice"], suavizado) if prev_disp and mano["punta_indice"] != Vector3.ZERO else datos_pinza["punta_indice"]
 	mano["indice_proximal"] = datos_pinza["indice_proximal"]
-	mano["indice_medio"] = datos_pinza["indice_medio"]
+	mano["indice_medio"] = mano["indice_medio"].lerp(datos_pinza["indice_medio"], suavizado) if prev_disp and mano["indice_medio"] != Vector3.ZERO else datos_pinza["indice_medio"]
 	mano["eje_indice"] = datos_pinza["eje_indice"]
 	mano["anular_punta"] = datos_pinza["anular_punta"]
 	mano["menique"] = datos_pinza["menique"]
 	mano["punta_pulgar"] = datos_pinza["punta_pulgar"]
-	mano["palma"] = datos_pinza["palma"]
+	mano["palma"] = mano["palma"].lerp(datos_pinza["palma"], suavizado) if prev_disp and mano["palma"] != Vector3.ZERO else datos_pinza["palma"]
 
 	if modo_demo:
 		if mano["agarrando"] != "":
@@ -1656,21 +1679,24 @@ func _evaluar_botones_3d() -> void:
 		boton_demo_xr,
 		boton_reiniciar_xr,
 		boton_resumen_xr,
+		boton_pausa_xr,
+		boton_repetir_voz_xr,
 		boton_postura_xr,
 		boton_nudo_xr,
 		boton_cadeneta_xr,
 		boton_pb_xr,
+		boton_hilera_xr,
 	]
 	for b in botones_principales:
 		if b:
-			var hover: bool = _mano_cerca_de(b, 0.095)
-			var esc: float = 0.94 if cooldown_boton > 0.0 else (1.07 if hover else 1.0)
+			var hover: bool = _mano_cerca_de(b, 0.105, true)
+			var esc: float = 0.94 if cooldown_boton > 0.0 else (1.08 if hover else 1.0)
 			b.scale = Vector3(esc, esc, esc)
 
 	for idx_c in range(botones_color_xr.size()):
 		var bc: MeshInstance3D = botones_color_xr[idx_c]
 		if bc:
-			var hover_c: bool = _mano_cerca_de(bc, 0.065)
+			var hover_c: bool = _mano_cerca_de(bc, 0.072, true)
 			var elegido: bool = color_ovillo_actual.is_equal_approx(PALETA_LANAS[idx_c]["color"])
 			var esc_c: float = 1.12 if (hover_c or elegido) else 0.96
 			bc.scale = Vector3(esc_c, esc_c, esc_c)
@@ -1678,37 +1704,73 @@ func _evaluar_botones_3d() -> void:
 	if cooldown_boton > 0.0:
 		return
 
-	if _mano_cerca_de(boton_demo_xr, 0.062):
+	if _mano_cerca_de(boton_pausa_xr, 0.076, true):
 		_registrar_toque_boton()
+		_alternar_pausa()
+	elif _mano_cerca_de(boton_repetir_voz_xr, 0.076, true):
+		_registrar_toque_boton()
+		_repetir_voz_ovillin()
+	elif _mano_cerca_de(boton_demo_xr, 0.074, true):
+		_registrar_toque_boton()
+		en_pausa = false
 		mostrando_resumen = false
 		_alternar_modo_demo()
-	elif _mano_cerca_de(boton_reiniciar_xr, 0.062):
+	elif _mano_cerca_de(boton_reiniciar_xr, 0.074, true):
 		_registrar_toque_boton()
+		en_pausa = false
 		_reiniciar_todo()
-	elif _mano_cerca_de(boton_resumen_xr, 0.062):
+	elif _mano_cerca_de(boton_resumen_xr, 0.074, true):
 		_registrar_toque_boton()
+		en_pausa = false
 		_alternar_resumen()
-	elif _mano_cerca_de(boton_postura_xr, 0.066):
+	elif _mano_cerca_de(boton_postura_xr, 0.074, true):
 		_registrar_toque_boton()
+		en_pausa = false
 		_seleccionar_leccion(LeccionActiva.POSTURA)
-	elif _mano_cerca_de(boton_nudo_xr, 0.066):
+	elif _mano_cerca_de(boton_nudo_xr, 0.074, true):
 		_registrar_toque_boton()
+		en_pausa = false
 		_seleccionar_leccion(LeccionActiva.NUDO_DESLIZADO)
-	elif _mano_cerca_de(boton_cadeneta_xr, 0.066):
+	elif _mano_cerca_de(boton_cadeneta_xr, 0.074, true):
 		_registrar_toque_boton()
+		en_pausa = false
 		_seleccionar_leccion(LeccionActiva.CADENETA)
-	elif _mano_cerca_de(boton_pb_xr, 0.066):
+	elif _mano_cerca_de(boton_pb_xr, 0.074, true):
 		_registrar_toque_boton()
+		en_pausa = false
 		_seleccionar_leccion(LeccionActiva.PUNTO_BAJO)
-	elif _mano_cerca_de(boton_hilera_xr, 0.072):
+	elif _mano_cerca_de(boton_hilera_xr, 0.082, true):
 		_registrar_toque_boton()
+		en_pausa = false
 		_iniciar_reto_hilera()
 	else:
 		for idx_c in range(botones_color_xr.size()):
-			if _mano_cerca_de(botones_color_xr[idx_c], 0.052):
+			if _mano_cerca_de(botones_color_xr[idx_c], 0.062, true):
 				_registrar_toque_boton()
 				_aplicar_color_lana(PALETA_LANAS[idx_c]["color"])
 				break
+
+
+func _alternar_pausa() -> void:
+	en_pausa = not en_pausa
+	if en_pausa:
+		modo_demo = false
+		_ocultar_trayectoria_guia()
+		if aro_guia:
+			aro_guia.visible = false
+		if punto_guia_animado:
+			punto_guia_animado.visible = false
+	_actualizar_ui_paso()
+
+
+func _repetir_voz_ovillin() -> void:
+	reproduciendo_bienvenida = false
+	var repetir: String = ultimo_texto_hablado
+	if repetir.is_empty():
+		return
+	ultimo_texto_hablado = ""
+	ultimo_clip_ovillin = ""
+	_hablar_ovillin(repetir)
 
 
 func _alternar_resumen() -> void:
@@ -2084,7 +2146,7 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 		aro_enhebrado_3.visible = false
 
 	var gancho_ok: bool = mano_der["agarrando"] == "ganchillo"
-	var gancho_levantado: bool = gancho_ok and (leccion_activa != LeccionActiva.POSTURA or ganchillo.global_position.y >= 0.86)
+	var gancho_levantado: bool = gancho_ok and (leccion_activa != LeccionActiva.POSTURA or ganchillo.global_position.y >= 0.835)
 	if not (gancho_levantado and mano_izq["disponible"]):
 		tiempo_postura_estable = maxf(0.0, tiempo_postura_estable - delta)
 		return false
@@ -2101,7 +2163,7 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 	# Paso A: acercar deliberadamente el anillo dorado del índice izquierdo a la hebra tendida.
 	if not enhebrado_menique_ok:
 		var punto_cercano_ind: Vector3 = Geometry3D.get_closest_point_to_segment(p_ind, ancla_ovillo, p_extremo)
-		var radio_enganche: float = 0.065 if leccion_activa == LeccionActiva.POSTURA else 0.115
+		var radio_enganche: float = 0.080 if leccion_activa == LeccionActiva.POSTURA else 0.120
 		if p_ind.distance_to(punto_cercano_ind) <= radio_enganche:
 			enhebrado_menique_ok = true
 			enhebrado_anular_ok = true
@@ -2120,10 +2182,10 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 		altura_enganche_izq = minf(altura_enganche_izq, p_ind.y)
 		return false
 
-	# Paso B: levantar el índice izquierdo sobre la palma manteniendo ambas manos en posición de trabajo.
+	# Paso B: levantar el índice izquierdo sobre la palma manteniendo ambas manos en posición cómoda.
 	var subio_indice: bool = (
-		(altura_enganche_izq > 0.0 and p_ind.y >= altura_enganche_izq + 0.045)
-		and (leccion_activa != LeccionActiva.POSTURA or (p_ind.y >= p_pal.y + 0.032 and p_ind.distance_to(ganchillo.global_position) <= 0.36))
+		(altura_enganche_izq > 0.0 and p_ind.y >= altura_enganche_izq + 0.036)
+		and (leccion_activa != LeccionActiva.POSTURA or (p_ind.y >= p_pal.y + 0.025 and p_ind.distance_to(ganchillo.global_position) <= 0.42))
 	)
 	var tension_lista: bool = true if leccion_activa == LeccionActiva.POSTURA else hilo_xr.tension_cadeneta_activa()
 	if subio_indice and tension_lista:
@@ -2200,6 +2262,7 @@ func _evaluar_paso_cadeneta(punta_ganchillo: Vector3, delta: float) -> void:
 
 		PasoCadeneta.PASAR_LAZADA:
 			if not gancho_ok:
+				_disparar_correccion("sin_ganchillo", "Sujeta el ganchillo mientras pasas la lazada")
 				return
 			var dist_jalon: float = _medir_jalon_atras(punta_ganchillo, pos_inicio_jalon_cadeneta)
 			var prog_jalon: float = clampf(dist_jalon / DISTANCIA_JALON_CADENETA, 0.0, 1.0)
@@ -2289,6 +2352,7 @@ func _evaluar_paso_punto_bajo(punta_ganchillo: Vector3) -> void:
 
 		PasoPuntoBajo.SACAR_PRIMER_LAZO:
 			if not gancho_ok:
+				_disparar_correccion("sin_ganchillo", "Sujeta el ganchillo mientras sacas el primer lazo")
 				return
 			var dist_sal: float = _medir_jalon_atras(punta_ganchillo, pos_inicio_jalon_pb)
 			hilo_xr.actualizar_jalon_pb(dist_sal / DISTANCIA_JALON_CADENETA)
@@ -2556,8 +2620,11 @@ func _reiniciar_leccion() -> void:
 func _actualizar_ui_paso() -> void:
 	_actualizar_color_boton(boton_demo_xr, modo_demo, Color(0.82, 0.56, 0.18))
 	_actualizar_color_boton(boton_resumen_xr, mostrando_resumen, Color(0.58, 0.36, 0.78))
+	_actualizar_color_boton(boton_pausa_xr, en_pausa, Color(0.24, 0.62, 0.56))
 	if etiqueta_demo_xr:
 		etiqueta_demo_xr.text = "Practicar" if modo_demo else "Ver Demo"
+	if etiqueta_pausa_xr:
+		etiqueta_pausa_xr.text = "Reanudar" if en_pausa else "Pausa"
 
 	_actualizar_boton_leccion(boton_postura_xr, "0. Postura", "postura", (not modo_reto_hilera) and leccion_activa == LeccionActiva.POSTURA)
 	_actualizar_boton_leccion(boton_nudo_xr, "1. Nudo", "nudo", (not modo_reto_hilera) and leccion_activa == LeccionActiva.NUDO_DESLIZADO)
@@ -2566,7 +2633,9 @@ func _actualizar_ui_paso() -> void:
 	_actualizar_boton_leccion(boton_hilera_xr, "4. Reto Hilera", "hilera", modo_reto_hilera)
 
 	if titulo_ui:
-		if mostrando_resumen:
+		if en_pausa:
+			titulo_ui.text = "CROCHET RV  •  ⏸ En pausa (descanso)"
+		elif mostrando_resumen:
 			titulo_ui.text = "CROCHET RV  •  Resumen de progreso y métricas"
 		elif modo_reto_hilera:
 			titulo_ui.text = "CROCHET RV  •  RETO FINAL: Hilera completa (Nudo + 8 cad. + 7 p. bajos)"
@@ -3169,6 +3238,10 @@ func _aplicar_mensaje_tablero(texto_base: String) -> void:
 func _actualizar_mensaje_general() -> void:
 	var texto: String = ""
 	var pct: int = int(round(_calcular_progreso_actual() * 100.0))
+
+	if en_pausa:
+		_aplicar_mensaje_tablero("⏸ Pausa / Descanso\nRelaja tus ojos y brazos. Toca 'Reanudar' cuando estés listo.")
+		return
 
 	if mostrando_resumen:
 		texto = progreso_xr.obtener_resumen_sesion_detallado() if progreso_xr else "Sin datos de progreso."
