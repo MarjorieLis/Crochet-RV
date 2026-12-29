@@ -89,6 +89,8 @@ var pos_anular_izq_local: Vector3 = Vector3.ZERO
 var pos_menique_izq_local: Vector3 = Vector3.ZERO
 var pos_palma_izq_local: Vector3 = Vector3.ZERO
 var pos_pulgar_izq_local: Vector3 = Vector3.ZERO
+var pos_medio_izq_local: Vector3 = Vector3.ZERO
+var pos_medio_punta_izq_local: Vector3 = Vector3.ZERO
 var longitud_segmento: float = LONGITUD_SEGMENTO_MIN
 var arrastrando: bool = false
 var _malla_sucia: bool = false
@@ -631,7 +633,10 @@ func actualizar_guia_enhebrado(
 	pos_menique_mundo: Vector3,
 	pos_anular_mundo: Vector3,
 	pos_indice_mundo: Vector3,
-	pos_palma_mundo: Vector3 = Vector3.ZERO
+	pos_palma_mundo: Vector3 = Vector3.ZERO,
+	pos_medio_mundo: Vector3 = Vector3.ZERO,
+	pos_medio_punta_mundo: Vector3 = Vector3.ZERO,
+	pos_pulgar_mundo: Vector3 = Vector3.ZERO
 ) -> void:
 	enhebrado_menique_fijo = menique_ok
 	enhebrado_anular_fijo = anular_ok
@@ -644,6 +649,18 @@ func actualizar_guia_enhebrado(
 		pos_indice_izq_local = _limitar_sobre_mesa(to_local(pos_indice_mundo))
 	if pos_palma_mundo != Vector3.ZERO:
 		pos_palma_izq_local = _limitar_sobre_mesa(to_local(pos_palma_mundo))
+	if pos_medio_mundo != Vector3.ZERO:
+		pos_medio_izq_local = _limitar_sobre_mesa(to_local(pos_medio_mundo))
+	else:
+		pos_medio_izq_local = pos_anular_izq_local.lerp(pos_indice_izq_local, 0.48)
+	if pos_medio_punta_mundo != Vector3.ZERO:
+		pos_medio_punta_izq_local = _limitar_sobre_mesa(to_local(pos_medio_punta_mundo))
+	else:
+		pos_medio_punta_izq_local = pos_medio_izq_local
+	if pos_pulgar_mundo != Vector3.ZERO:
+		pos_pulgar_izq_local = _limitar_sobre_mesa(to_local(pos_pulgar_mundo))
+	else:
+		pos_pulgar_izq_local = pos_palma_izq_local + Vector3(0.0, -0.02, 0.02)
 	if estado_hilo == EstadoHilo.LIBRE:
 		_aplicar_ruta_enhebrado()
 		_actualizar_malla()
@@ -656,31 +673,45 @@ func _aplicar_ruta_enhebrado() -> void:
 		return
 
 	var ancla: Vector3 = _calcular_ancla_ovillo()
-	# Desplazamientos hacia la cara visible (palma/arriba) para que la lana pase por el centro del anillo del índice.
-	var p_men_vis: Vector3 = pos_menique_izq_local + Vector3(0.0, -0.008, 0.018)
-	var p_anu_vis: Vector3 = pos_anular_izq_local + Vector3(0.0, 0.002, 0.020)
-	var p_ind_vis: Vector3 = pos_indice_izq_local + Vector3(0.0, 0.010, 0.006)
-	var primer_destino: Vector3 = (
-		p_men_vis if enhebrado_menique_fijo else (p_anu_vis if enhebrado_anular_fijo else p_ind_vis)
-	)
-	var caida_ovillo: Vector3 = ancla.lerp(primer_destino, 0.5)
-	caida_ovillo.y = maxf(ALTURA_SUPERFICIE_MESA, caida_ovillo.y - 0.038)
+	# Normal anatómica de la palma izquierda (apunta hacia la cara interna de la palma).
+	var v_men: Vector3 = pos_menique_izq_local - pos_palma_izq_local
+	var v_ind: Vector3 = pos_indice_izq_local - pos_palma_izq_local
+	var normal_palma: Vector3 = v_men.cross(v_ind)
+	if normal_palma.length_squared() < 0.00001:
+		normal_palma = Vector3(0.0, 0.0, 1.0)
+	else:
+		normal_palma = normal_palma.normalized()
+
+	var gap_men_anu: Vector3 = pos_menique_izq_local.lerp(pos_anular_izq_local, 0.50)
+	var dorso_entrada: Vector3 = _limitar_sobre_mesa(gap_men_anu - normal_palma * 0.022)
+	var frente_anu: Vector3 = _limitar_sobre_mesa(pos_anular_izq_local + normal_palma * 0.015)
+	var frente_med: Vector3 = _limitar_sobre_mesa(pos_medio_izq_local + normal_palma * 0.016)
+	var gap_med_ind: Vector3 = _limitar_sobre_mesa(pos_medio_izq_local.lerp(pos_indice_izq_local, 0.52))
+	var dorso_ind: Vector3 = _limitar_sobre_mesa(pos_indice_izq_local - normal_palma * 0.017)
+	var tope_ind: Vector3 = _limitar_sobre_mesa(pos_indice_izq_local + Vector3(0.0, 0.012, 0.0))
+
+	var caida_ovillo: Vector3 = ancla.lerp(dorso_entrada, 0.5)
+	caida_ovillo.y = maxf(ALTURA_SUPERFICIE_MESA, caida_ovillo.y - 0.035)
 
 	var ruta: Array[Vector3] = [ancla, caida_ovillo]
 	if enhebrado_menique_fijo:
-		ruta.append(p_men_vis)
+		ruta.append(dorso_entrada)
+		ruta.append(gap_men_anu)
 	if enhebrado_anular_fijo:
-		ruta.append(p_anu_vis)
+		ruta.append(frente_anu)
+		ruta.append(frente_med)
 	if enhebrado_indice_fijo:
-		ruta.append(p_ind_vis)
+		ruta.append(gap_med_ind)
+		ruta.append(dorso_ind)
+		ruta.append(tope_ind)
 
 	var punta_actual: Vector3 = puntos[puntos.size() - 1]
 	if enhebrado_indice_fijo and not arrastrando:
-		# Caída natural suave desde el dedo índice hacia la mano del ganchillo.
-		var caida_1: Vector3 = _limitar_sobre_mesa(p_ind_vis + Vector3(0.045, -0.048, 0.012))
-		var caida_2: Vector3 = _limitar_sobre_mesa(p_ind_vis + Vector3(0.078, -0.098, 0.018))
-		ruta.append(caida_1)
-		ruta.append(caida_2)
+		# Cae hacia adelante frente a la palma, sostenida entre el pulgar y el dedo medio.
+		var pinza_trabajo: Vector3 = _limitar_sobre_mesa(pos_pulgar_izq_local.lerp(pos_medio_punta_izq_local, 0.50) + normal_palma * 0.012)
+		var cola_frente: Vector3 = _limitar_sobre_mesa(pinza_trabajo + Vector3(0.035, -0.055, 0.012))
+		ruta.append(pinza_trabajo)
+		ruta.append(cola_frente)
 		if punta_visual:
 			punta_visual.visible = false
 	else:

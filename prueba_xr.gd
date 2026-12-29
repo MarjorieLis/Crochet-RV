@@ -1241,18 +1241,18 @@ func _actualizar_guia_visual_postura() -> void:
 		etiqueta_objetivo_3d.global_position = ganchillo.to_global(Vector3(0.0, -0.035, 0.0)) + Vector3(0.0, 0.055 + bob, 0.0)
 	elif subpaso == 2 and hilo_xr:
 		var centro_h: Vector3 = ovillo.global_position.lerp(hilo_xr.obtener_punta_global(), 0.50)
-		etiqueta_objetivo_3d.text = "1. Meñique ↓"
+		etiqueta_objetivo_3d.text = "1. Entre meñique y anular ↓"
 		etiqueta_objetivo_3d.modulate = Color(0.45, 0.94, 1.0, 1.0)
 		etiqueta_objetivo_3d.global_position = centro_h + Vector3(0.0, 0.052 + bob, 0.0)
 	elif subpaso == 3 and hilo_xr:
 		var p_anu_etq: Vector3 = mano_izq.get("anular_punta", ovillo.global_position + Vector3(0.06, 0.08, 0.06))
-		etiqueta_objetivo_3d.text = "2. Anular ↓"
+		etiqueta_objetivo_3d.text = "2. Sobre anular y medio"
 		etiqueta_objetivo_3d.modulate = Color(0.45, 0.94, 1.0, 1.0)
 		etiqueta_objetivo_3d.global_position = p_anu_etq + Vector3(0.0, 0.055 + bob, 0.0)
 	else:
 		var p_ind_etq: Vector3 = mano_izq.get("punta_indice", ovillo.global_position + Vector3(0.08, 0.10, 0.08))
 		if pausa_post_enganche > 0.0:
-			etiqueta_objetivo_3d.text = "¡Bien! Sube índice ↑"
+			etiqueta_objetivo_3d.text = "¡Bien! Detrás del índice ↑"
 			etiqueta_objetivo_3d.modulate = Color(0.55, 1.0, 0.72, 1.0)
 		elif enhebrado_indice_ok:
 			etiqueta_objetivo_3d.text = "¡Mantén! ✓"
@@ -1539,6 +1539,8 @@ func _actualizar_mano(mano: Dictionary, otra_mano: Dictionary, delta: float) -> 
 	mano["indice_medio"] = mano["indice_medio"].lerp(datos_pinza["indice_medio"], suavizado) if prev_disp and mano["indice_medio"] != Vector3.ZERO else datos_pinza["indice_medio"]
 	mano["eje_indice"] = datos_pinza["eje_indice"]
 	mano["anular_punta"] = datos_pinza["anular_punta"]
+	mano["medio"] = datos_pinza["medio"]
+	mano["medio_punta"] = datos_pinza["medio_punta"]
 	mano["menique"] = datos_pinza["menique"]
 	mano["punta_pulgar"] = datos_pinza["punta_pulgar"]
 	mano["palma"] = mano["palma"].lerp(datos_pinza["palma"], suavizado) if prev_disp and mano["palma"] != Vector3.ZERO else datos_pinza["palma"]
@@ -2176,8 +2178,13 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 
 	var p_men: Vector3 = mano_izq.get("menique", mano_izq.get("palma", Vector3.ZERO))
 	var p_anu: Vector3 = mano_izq.get("anular_punta", mano_izq.get("palma", Vector3.ZERO))
+	var p_med: Vector3 = mano_izq.get("medio", p_anu)
+	var p_med_p: Vector3 = mano_izq.get("medio_punta", p_med)
+	var p_pul: Vector3 = mano_izq.get("punta_pulgar", mano_izq.get("palma", Vector3.ZERO))
 	var p_ind: Vector3 = mano_izq.get("punta_indice", Vector3.ZERO)
 	var p_pal: Vector3 = mano_izq.get("palma", Vector3.ZERO)
+	var gap_men_anu: Vector3 = p_men.lerp(p_anu, 0.50)
+	var sobre_anu_med: Vector3 = p_anu.lerp(p_med, 0.50)
 	var ancla_ovillo: Vector3 = ovillo.global_position
 	var p_extremo: Vector3 = (
 		hilo_xr.obtener_punta_global()
@@ -2185,20 +2192,20 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 		else hilo_xr.obtener_segmento_hebra_cadeneta_global()[1]
 	)
 
-	# Paso A (real): pasar la hebra primero por el dedo meñique izquierdo.
+	# Paso A (real): pasar la lana entre el dedo meñique y el anular hacia la palma.
 	if not enhebrado_menique_ok:
 		if aro_enhebrado_1:
 			aro_enhebrado_1.visible = true
-			aro_enhebrado_1.global_position = p_men
-		var punto_cercano_men: Vector3 = Geometry3D.get_closest_point_to_segment(p_men, ancla_ovillo, p_extremo)
-		var radio_men: float = 0.075 if leccion_activa == LeccionActiva.POSTURA else 0.110
-		if p_men.distance_to(punto_cercano_men) <= radio_men:
+			aro_enhebrado_1.global_position = gap_men_anu
+		var punto_cercano_gap: Vector3 = Geometry3D.get_closest_point_to_segment(gap_men_anu, ancla_ovillo, p_extremo)
+		var radio_men: float = 0.080 if leccion_activa == LeccionActiva.POSTURA else 0.115
+		if gap_men_anu.distance_to(punto_cercano_gap) <= radio_men:
 			tiempo_enhebrado_dedo += delta
 			if tiempo_enhebrado_dedo >= 0.25:
 				tiempo_enhebrado_dedo = 0.0
 				enhebrado_menique_ok = true
 				if leccion_activa == LeccionActiva.POSTURA:
-					hilo_xr.actualizar_guia_enhebrado(true, false, false, p_men, p_anu, p_ind, p_pal)
+					hilo_xr.actualizar_guia_enhebrado(true, false, false, p_men, p_anu, p_ind, p_pal, p_med, p_med_p, p_pul)
 				if sonido_xr:
 					sonido_xr.reproducir_paso()
 				_actualizar_ui_paso()
@@ -2206,24 +2213,24 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 			tiempo_enhebrado_dedo = maxf(0.0, tiempo_enhebrado_dedo - delta)
 		return false
 
-	# Paso B (real): cruzar la hebra sobre el dedo anular izquierdo.
+	# Paso B (real): cruzar la lana por la cara de la palma sobre el anular y el dedo medio.
 	if not enhebrado_anular_ok:
 		if leccion_activa == LeccionActiva.POSTURA:
-			hilo_xr.actualizar_guia_enhebrado(true, false, false, p_men, p_anu, p_ind, p_pal)
+			hilo_xr.actualizar_guia_enhebrado(true, false, false, p_men, p_anu, p_ind, p_pal, p_med, p_med_p, p_pul)
 		if aro_enhebrado_2:
 			aro_enhebrado_2.visible = true
-			aro_enhebrado_2.global_position = p_anu
-		var punto_cercano_anu: Vector3 = Geometry3D.get_closest_point_to_segment(p_anu, ancla_ovillo, p_extremo)
-		var radio_anu: float = 0.080 if leccion_activa == LeccionActiva.POSTURA else 0.115
-		if p_anu.distance_to(punto_cercano_anu) <= radio_anu or p_anu.distance_to(p_men) <= 0.065:
+			aro_enhebrado_2.global_position = sobre_anu_med
+		var punto_cercano_anu: Vector3 = Geometry3D.get_closest_point_to_segment(sobre_anu_med, ancla_ovillo, p_extremo)
+		var radio_anu: float = 0.085 if leccion_activa == LeccionActiva.POSTURA else 0.115
+		if sobre_anu_med.distance_to(punto_cercano_anu) <= radio_anu or sobre_anu_med.distance_to(gap_men_anu) <= 0.075:
 			tiempo_enhebrado_dedo += delta
-			if tiempo_enhebrado_dedo >= 0.28:
+			if tiempo_enhebrado_dedo >= 0.30:
 				tiempo_enhebrado_dedo = 0.0
 				enhebrado_anular_ok = true
 				altura_enganche_izq = p_ind.y
 				pausa_post_enganche = 0.85 if leccion_activa == LeccionActiva.POSTURA else 0.30
 				if leccion_activa == LeccionActiva.POSTURA:
-					hilo_xr.actualizar_guia_enhebrado(true, true, true, p_men, p_anu, p_ind, p_pal)
+					hilo_xr.actualizar_guia_enhebrado(true, true, true, p_men, p_anu, p_ind, p_pal, p_med, p_med_p, p_pul)
 				if sonido_xr:
 					sonido_xr.reproducir_paso()
 				_actualizar_ui_paso()
@@ -2232,7 +2239,7 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 		return false
 
 	if leccion_activa == LeccionActiva.POSTURA:
-		hilo_xr.actualizar_guia_enhebrado(true, true, true, p_men, p_anu, p_ind, p_pal)
+		hilo_xr.actualizar_guia_enhebrado(true, true, true, p_men, p_anu, p_ind, p_pal, p_med, p_med_p, p_pul)
 	if aro_enhebrado_3:
 		aro_enhebrado_3.visible = true
 		aro_enhebrado_3.global_position = p_ind
@@ -3146,6 +3153,11 @@ func _obtener_datos_pinza(mano: Dictionary, seguimiento: XRNode3D) -> Dictionary
 				XRHandTracker.HAND_JOINT_MIDDLE_FINGER_TIP,
 				pos_indice
 			)
+			var pos_medio: Vector3 = _leer_articulacion_mundo(
+				tracker,
+				XRHandTracker.HAND_JOINT_MIDDLE_FINGER_PHALANX_INTERMEDIATE,
+				pos_palma.lerp(pos_medio_punta, 0.55)
+			)
 			var pos_anular: Vector3 = _leer_articulacion_mundo(
 				tracker,
 				XRHandTracker.HAND_JOINT_RING_FINGER_PHALANX_INTERMEDIATE,
@@ -3168,6 +3180,8 @@ func _obtener_datos_pinza(mano: Dictionary, seguimiento: XRNode3D) -> Dictionary
 				"indice_proximal": pos_prox,
 				"indice_medio": pos_ind_medio,
 				"eje_indice": eje_indice,
+				"medio": pos_medio,
+				"medio_punta": pos_medio_punta,
 				"anular_punta": pos_anular,
 				"menique": pos_menique,
 				"palma": pos_palma,
@@ -3184,6 +3198,8 @@ func _obtener_datos_pinza(mano: Dictionary, seguimiento: XRNode3D) -> Dictionary
 		"indice_proximal": respaldo_pos,
 		"indice_medio": respaldo_pos,
 		"eje_indice": -basis_mano.z.normalized(),
+		"medio": respaldo_pos,
+		"medio_punta": respaldo_pos,
 		"anular_punta": respaldo_pos,
 		"menique": respaldo_pos,
 		"palma": respaldo_pos,
@@ -3355,11 +3371,11 @@ func _actualizar_mensaje_general() -> void:
 			if not gancho_ok_p:
 				texto = "Postura (1/4): Toma el ganchillo\nSujeta y levanta el mango verde tipo lápiz con tu mano derecha"
 			elif not enhebrado_menique_ok:
-				texto = "Postura (2/4): Pasa la lana por tu dedo meñique izquierdo\nAcerca tu dedo meñique izquierdo a la hebra"
+				texto = "Postura (2/4): Entre meñique y anular\nAbre tu palma izq. hacia ti y pasa la lana entre meñique y anular"
 			elif not enhebrado_anular_ok:
-				texto = "Postura (3/4): Cruza la lana sobre tu dedo anular izquierdo\nPasa la hebra por encima del dedo anular"
+				texto = "Postura (3/4): Sobre anular y medio\nDeja que la lana cruce por la palma sobre tu anular y dedo medio"
 			elif not enhebrado_indice_ok:
-				texto = "Postura (4/4): Tensa con tu índice izquierdo\nLevanta tu dedo índice izquierdo para tensar la lana"
+				texto = "Postura (4/4): Detrás del índice + pulgar y medio\nPasa la lana detrás del índice levantado y sostenla adelante con pulgar y medio"
 			else:
 				texto = "Postura: ¡Perfecto! Mantén la tensión un segundo (%d%%)" % pct
 		_aplicar_mensaje_tablero(texto)
