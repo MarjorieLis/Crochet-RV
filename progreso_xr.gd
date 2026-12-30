@@ -1,8 +1,10 @@
 extends RefCounted
 
+const Contenidos = preload("res://contenidos_xr.gd")
+
 const RUTA_PROGRESO: String = "user://progreso_crochet_rv.json"
 const RUTA_HISTORIAL_JSON: String = "user://historial_sesiones_crochet.json"
-const RUTA_CSV: String = "user://resultados_crochet_rv.csv"
+const RUTA_CSV: String = "user://resultados_crochet_rv_v2.csv"
 const ETAPAS: Array[String] = ["postura", "nudo", "cadeneta", "punto_bajo", "hilera"]
 
 var datos: Dictionary = {}
@@ -13,12 +15,21 @@ var pasos_detalle: Array = []
 var tiempo_etapa_actual: float = 0.0
 var tiempo_paso_actual: float = 0.0
 var tiempo_total_sesion: float = 0.0
-var sesion_guardada_en_historial: bool = false
+var inicio_sesion: String = ""
+var perdidas_mano: int = 0
+var tiempo_sin_mano: float = 0.0
+var fps_suma: float = 0.0
+var fps_muestras: int = 0
+var fps_minimo: float = 0.0
+var reloj_fps: float = 0.0
 
 
 func _init() -> void:
 	cargar()
-	reiniciar_niveles_activos()
+	# Cada vez que se abre la app empieza un participante nuevo, si el anterior ya tiene datos guardados.
+	if _ya_registrado(codigo_participante()):
+		datos["siguiente_participante"] = int(datos["siguiente_participante"]) + 1
+	_empezar_participante()
 
 
 func reiniciar_metricas_sesion() -> void:
@@ -32,14 +43,48 @@ func reiniciar_metricas_sesion() -> void:
 	tiempo_etapa_actual = 0.0
 	tiempo_paso_actual = 0.0
 	tiempo_total_sesion = 0.0
-	sesion_guardada_en_historial = false
+	inicio_sesion = Time.get_datetime_string_from_system(false, true)
+	perdidas_mano = 0
+	tiempo_sin_mano = 0.0
+	fps_suma = 0.0
+	fps_muestras = 0
+	fps_minimo = 0.0
+	reloj_fps = 0.0
 
 
 func reiniciar_niveles_activos() -> void:
-	if not sesion_guardada_en_historial and (not pasos_detalle.is_empty() or tiempo_total_sesion >= 10.0):
-		guardar_sesion_en_historial(false)
+	# Nuevo participante: se cierra el registro anterior y se empieza en blanco.
+	if tiene_datos():
+		guardar_sesion_en_historial()
 		datos["siguiente_participante"] = int(datos.get("siguiente_participante", 1)) + 1
+	_empezar_participante()
 
+
+func tiene_datos() -> bool:
+	return not pasos_detalle.is_empty() or tiempo_total_sesion >= 10.0
+
+
+func codigo_participante() -> String:
+	return "Participante_%03d" % int(datos.get("siguiente_participante", 1))
+
+
+func registrar_perdida_mano() -> void:
+	perdidas_mano += 1
+
+
+func medir_fluidez(delta: float) -> void:
+	# Una muestra por segundo, sin contar los primeros segundos de carga.
+	reloj_fps += delta
+	if reloj_fps < 6.0:
+		return
+	reloj_fps = 5.0
+	var fps: float = Engine.get_frames_per_second()
+	fps_suma += fps
+	fps_muestras += 1
+	fps_minimo = fps if fps_muestras == 1 else minf(fps_minimo, fps)
+
+
+func _empezar_participante() -> void:
 	reiniciar_metricas_sesion()
 	if not datos.has("completadas"):
 		datos["completadas"] = {}
@@ -78,7 +123,7 @@ func registrar_error(etapa: String, tipo_error: String) -> void:
 
 func registrar_etapa_completada(etapa: String) -> int:
 	var err_etapa: int = int(errores_sesion_etapa.get(etapa, 0))
-	var estrellas_nuevas: int = 3 if err_etapa <= 1 else (2 if err_etapa <= 3 else 1)
+	var estrellas_nuevas: int = 3 if err_etapa <= 2 else (2 if err_etapa <= 5 else 1)
 
 	var completadas: Dictionary = datos["completadas"]
 	completadas[etapa] = true
@@ -98,10 +143,10 @@ func registrar_etapa_completada(etapa: String) -> int:
 			"tiempo_total": snappedf(tiempo_total_sesion, 0.1),
 			"errores_totales": obtener_total_errores_sesion(),
 		}
-		guardar_sesion_en_historial(true)
-		datos["siguiente_participante"] = int(datos.get("siguiente_participante", 1)) + 1
 
 	guardar()
+	# Se guarda al terminar cada etapa; el mismo participante se actualiza, no se repite.
+	guardar_sesion_en_historial()
 	return estrellas_nuevas
 
 
@@ -133,7 +178,7 @@ func obtener_linea_estado(etapa: String) -> String:
 	var mins: int = segs / 60
 	var resto: int = segs % 60
 	var avisos_txt: String = "Sin errores" if err_act == 0 else "Correcciones: %d" % err_act
-	return "Estrellas: %d/12 ★   •   %s   •   Tiempo: %d:%02d" % [est_totales, avisos_txt, mins, resto]
+	return "Estrellas: %d/%d ★   •   %s   •   Tiempo: %d:%02d" % [est_totales, ETAPAS.size() * 3, avisos_txt, mins, resto]
 
 
 func _formato_etapa_resumen(clave: String, titulo: String) -> String:
@@ -160,7 +205,7 @@ func obtener_resumen_sesion_detallado() -> String:
 	]
 	var sesiones: int = int(datos.get("sesiones_completadas", 0))
 	var num_part: int = int(datos.get("siguiente_participante", 1))
-	var l3: String = "Participante #%d  •  Guardados: %d  •  %s" % [num_part, sesiones, obtener_consejo_coordinacion()]
+	var l3: String = "Participante #%d  •  Completaron todo: %d  •  %s" % [num_part, sesiones, obtener_consejo_coordinacion()]
 	return "%s\n%s\n%s" % [l1, l2, l3]
 
 
@@ -173,19 +218,18 @@ func obtener_consejo_coordinacion() -> String:
 			mayor_cnt = cnt
 			mayor_tipo = str(k)
 
-	match mayor_tipo:
-		"fuera_aro":
-			return "Consejo: alinea primero la punta con el centro del aro antes de empujar."
-		"sin_lazada":
-			return "Consejo: rodea por completo la hebra tensa antes de jalar el ganchillo."
-		"sin_tension":
-			return "Consejo: mantén firme y elevada la hebra con tu mano izquierda."
-		"direccion_inversa":
-			return "Consejo: al sacar una lazada, jala suavemente hacia ti y no hacia adelante."
-		"sin_ganchillo":
-			return "Consejo: mantén sujeto el mango ergonómico con la mano derecha."
-		_:
-			return "¡Excelente coordinación ojo-mano! Ya estás listo para probar con lana real."
+	if mayor_tipo.is_empty():
+		return Contenidos.CONSEJO_LISTO if sesion_completa() else Contenidos.CONSEJO_SIN_ERRORES
+	# Gana la coincidencia más específica.
+	var mejor: String = ""
+	for clave in Contenidos.CONSEJOS:
+		if mayor_tipo.begins_with(clave) and clave.length() > mejor.length():
+			mejor = clave
+	return Contenidos.CONSEJOS[mejor] if not mejor.is_empty() else Contenidos.CONSEJO_GENERAL
+
+
+func sesion_completa() -> bool:
+	return esta_completada("postura") and esta_completada("nudo") and esta_completada("cadeneta") and esta_completada("punto_bajo")
 
 
 func cargar() -> void:
@@ -226,71 +270,83 @@ func guardar() -> void:
 	archivo.store_string(JSON.stringify(datos, "\t"))
 
 
-func guardar_sesion_en_historial(completa: bool) -> void:
-	if sesion_guardada_en_historial:
+func _leer_historial() -> Array:
+	if not FileAccess.file_exists(RUTA_HISTORIAL_JSON):
+		return []
+	var leido: Variant = JSON.parse_string(FileAccess.get_file_as_string(RUTA_HISTORIAL_JSON))
+	return leido if typeof(leido) == TYPE_ARRAY else []
+
+
+func _ya_registrado(codigo: String) -> bool:
+	for registro in _leer_historial():
+		if registro.get("participante", "") == codigo:
+			return true
+	return false
+
+
+func guardar_sesion_en_historial(_completa: bool = false) -> void:
+	if not tiene_datos():
 		return
-	sesion_guardada_en_historial = true
-
-	var num_part: int = int(datos.get("siguiente_participante", 1))
-	var participante_id: String = "Participante_%03d" % num_part
-	var fecha: String = Time.get_datetime_string_from_system(false, true)
-	var est_dict: Dictionary = datos.get("estrellas", {})
-
 	var registro: Dictionary = {
-		"participante": participante_id,
-		"fecha_hora": fecha,
-		"completa": completa,
+		"participante": codigo_participante(),
+		"fecha_hora": inicio_sesion,
+		"version_app": Contenidos.VERSION_APP,
+		"visor": OS.get_model_name(),
+		"completa": sesion_completa(),
+		"reto_completo": esta_completada("hilera"),
 		"estrellas_totales": obtener_estrellas_totales(),
 		"tiempo_total_s": snappedf(tiempo_total_sesion, 0.1),
 		"errores_totales": obtener_total_errores_sesion(),
+		"perdidas_mano": perdidas_mano,
+		"tiempo_sin_mano_s": snappedf(tiempo_sin_mano, 0.1),
+		"fps_promedio": snappedf(fps_suma / float(maxi(1, fps_muestras)), 0.1),
+		"fps_minimo": snappedf(fps_minimo, 0.1),
 		"tiempos_etapa_s": tiempos_sesion_etapa.duplicate(),
 		"errores_etapa": errores_sesion_etapa.duplicate(),
-		"estrellas_etapa": est_dict.duplicate(),
+		"estrellas_etapa": (datos.get("estrellas", {}) as Dictionary).duplicate(),
 		"errores_por_tipo": errores_tipo.duplicate(),
 		"pasos_detalle": pasos_detalle.duplicate(true),
 	}
 
-	var historial: Array = []
-	if FileAccess.file_exists(RUTA_HISTORIAL_JSON):
-		var f_read := FileAccess.open(RUTA_HISTORIAL_JSON, FileAccess.READ)
-		if f_read:
-			var parsed: Variant = JSON.parse_string(f_read.get_as_text())
-			if typeof(parsed) == TYPE_ARRAY:
-				historial = parsed
-	historial.append(registro)
-
+	var historial: Array = _leer_historial()
+	if not historial.is_empty() and historial[-1].get("participante", "") == registro["participante"] and historial[-1].get("fecha_hora", "") == registro["fecha_hora"]:
+		historial[-1] = registro
+	else:
+		historial.append(registro)
 	var f_json := FileAccess.open(RUTA_HISTORIAL_JSON, FileAccess.WRITE)
 	if f_json:
 		f_json.store_string(JSON.stringify(historial, "\t"))
+	_escribir_csv(historial)
 
-	var necesita_encabezado: bool = not FileAccess.file_exists(RUTA_CSV)
-	var f_csv := FileAccess.open(RUTA_CSV, FileAccess.READ_WRITE if not necesita_encabezado else FileAccess.WRITE)
-	if f_csv:
-		if necesita_encabezado:
-			f_csv.store_line("participante,fecha_hora,completa,estrellas_totales,tiempo_total_s,t_postura_s,t_nudo_s,t_cadeneta_s,t_punto_bajo_s,t_hilera_s,err_postura,err_nudo,err_cadeneta,err_punto_bajo,err_hilera,pasos_detalle")
-		else:
-			f_csv.seek_end()
 
-		var pasos_resumen: PackedStringArray = PackedStringArray()
-		for p in pasos_detalle:
-			pasos_resumen.append("%s:%s=%.1fs" % [p["etapa"], p["paso"], float(p["tiempo_s"])])
-
-		var fila: Array = [
-			participante_id,
-			fecha,
-			"SI" if completa else "PARCIAL",
-			str(obtener_estrellas_totales()),
-			"%.1f" % tiempo_total_sesion,
-			"%.1f" % float(tiempos_sesion_etapa.get("postura", 0.0)),
-			"%.1f" % float(tiempos_sesion_etapa.get("nudo", 0.0)),
-			"%.1f" % float(tiempos_sesion_etapa.get("cadeneta", 0.0)),
-			"%.1f" % float(tiempos_sesion_etapa.get("punto_bajo", 0.0)),
-			"%.1f" % float(tiempos_sesion_etapa.get("hilera", 0.0)),
-			str(int(errores_sesion_etapa.get("postura", 0))),
-			str(int(errores_sesion_etapa.get("nudo", 0))),
-			str(int(errores_sesion_etapa.get("cadeneta", 0))),
-			str(int(errores_sesion_etapa.get("punto_bajo", 0))),
-			str(int(errores_sesion_etapa.get("hilera", 0))),
-			'"' + "; ".join(pasos_resumen) + '"',
-		]
-		f_csv.store_line(",".join(fila))
+func _escribir_csv(historial: Array) -> void:
+	var archivo := FileAccess.open(RUTA_CSV, FileAccess.WRITE)
+	if archivo == null:
+		return
+	var columnas: Array[String] = ["participante", "fecha_hora", "version_app", "visor", "completa", "reto_completo", "estrellas_totales", "tiempo_total_s", "errores_totales", "perdidas_mano", "tiempo_sin_mano_s", "fps_promedio", "fps_minimo"]
+	var encabezado: PackedStringArray = PackedStringArray(columnas)
+	for etapa in ETAPAS:
+		encabezado.append("t_%s_s" % etapa)
+	for etapa in ETAPAS:
+		encabezado.append("err_%s" % etapa)
+	encabezado.append("errores_por_tipo")
+	encabezado.append("pasos_detalle")
+	archivo.store_csv_line(encabezado)
+	for r in historial:
+		var fila: PackedStringArray = PackedStringArray()
+		for columna in columnas:
+			var valor: Variant = r.get(columna, "")
+			fila.append(("SI" if valor else "NO") if typeof(valor) == TYPE_BOOL else str(valor))
+		for etapa in ETAPAS:
+			fila.append(str(r.get("tiempos_etapa_s", {}).get(etapa, 0.0)))
+		for etapa in ETAPAS:
+			fila.append(str(int(r.get("errores_etapa", {}).get(etapa, 0))))
+		var tipos: PackedStringArray = PackedStringArray()
+		for tipo in r.get("errores_por_tipo", {}):
+			tipos.append("%s=%d" % [tipo, int(r["errores_por_tipo"][tipo])])
+		fila.append("; ".join(tipos))
+		var pasos: PackedStringArray = PackedStringArray()
+		for p in r.get("pasos_detalle", []):
+			pasos.append("%s:%s=%.1fs" % [p["etapa"], p["paso"], float(p["tiempo_s"])])
+		fila.append("; ".join(pasos))
+		archivo.store_csv_line(fila)
