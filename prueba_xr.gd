@@ -178,6 +178,7 @@ var enhebrado_indice_ok: bool = false
 var prepara_mano_ok: bool = false
 var pinza_tejido_ok: bool = false
 var paso_agarre: int = 0
+var agarre_va_bien: bool = false
 var tiempo_en_paso_agarre: float = 0.0
 var tiempo_fallo_agarre: float = 0.0
 var agarre_cuchillo: bool = false
@@ -1132,11 +1133,11 @@ func _resolver_clave_voz_ovillin(limpio: String) -> String:
 		return "demo_nudo"
 	if t.contains("sujeta la lana con tres dedos"):
 		return "postura_sosten"
-	if t.contains("postura - fase 1") and t.contains("llévalo al punto amarillo"):
+	if t.contains("fase 1: dedo medio"):
 		return "postura_gancho_medio"
 	if t.contains("postura - fase 1") and t.contains("vuelve a tomarlo"):
 		return "postura_gancho_retoma"
-	if t.contains("postura - fase 1") and t.contains("gira la muñeca"):
+	if t.contains("fase 1: punta a la izquierda"):
 		return "postura_gancho_punta"
 	if t.contains("postura - fase 1") and t.contains("mantén el agarre"):
 		return "postura_gancho_manten"
@@ -1994,6 +1995,7 @@ func _evaluar_agarre_ganchillo(delta: float) -> bool:
 			aviso = "Apunta el ganchillo hacia la izquierda"
 		# Paso 4: basta con no soltarlo.
 
+	agarre_va_bien = cumple
 	var voz_lista: bool = voz_libre or tiempo_en_paso_agarre >= ESPERA_MAXIMA_VOZ
 	if cumple:
 		_registrar_error_postura("", delta)
@@ -2044,7 +2046,7 @@ func _punta_a_la_izquierda() -> bool:
 
 
 func _actualizar_puntos_dedo_medio(apoyado: bool) -> void:
-	# Paso 2: un punto en la yema del dedo medio y otro donde debe apoyarse; ambos verdes al lograrlo.
+	# Paso 2: punto azul en la yema del dedo medio y amarillo donde debe apoyarse. Al lograrlo queda uno solo, verde, en la yema.
 	if puntos_dedo_medio.is_empty():
 		for radio in [0.0065, 0.0075]:
 			var esfera := SphereMesh.new()
@@ -2065,15 +2067,17 @@ func _actualizar_puntos_dedo_medio(apoyado: bool) -> void:
 	if not ver:
 		return
 	puntos_dedo_medio[0].global_position = mano_der.get("medio_tip", Vector3.ZERO)
+	puntos_dedo_medio[1].visible = not apoyado
 	puntos_dedo_medio[1].global_position = _destino_dedo_medio()
 	puntos_dedo_medio[1].scale = Vector3.ONE * (1.0 + sin(tiempo_anim * 5.0) * 0.20)
 	var verde := Color(0.30, 1.0, 0.50, 0.95)
 	(puntos_dedo_medio[0].material_override as StandardMaterial3D).albedo_color = verde if apoyado else Color(0.30, 0.80, 1.0, 0.95)
-	(puntos_dedo_medio[1].material_override as StandardMaterial3D).albedo_color = verde if apoyado else Color(1.0, 0.86, 0.20, 0.95)
+	(puntos_dedo_medio[1].material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.86, 0.20, 0.95)
 
 
 func _ir_a_paso_agarre(nuevo: int) -> void:
 	paso_agarre = nuevo
+	agarre_va_bien = false
 	_limpiar_correccion()
 	tiempo_postura_estable = 0.0
 	tiempo_en_paso_agarre = 0.0
@@ -2083,11 +2087,13 @@ func _ir_a_paso_agarre(nuevo: int) -> void:
 func _texto_paso_agarre() -> String:
 	if paso_agarre > 0 and mano_der["agarrando"] != "ganchillo":
 		return "Postura - Fase 1: Vuelve a tomarlo\nPellizca la parte plana y seguimos donde ibas"
+	# Si ya está bien colocado, el texto lo confirma en vez de seguir pidiéndolo.
+	var bien: String = "✓ ¡Así está bien! Quédate un momento"
 	match paso_agarre:
 		1:
-			return "Postura - Fase 1 (2/4): Dedo medio\nLlévalo al punto amarillo, debajo del mango"
+			return "Postura - Fase 1 (2/4): Dedo medio\n" + (bien if agarre_va_bien else "Apóyalo debajo del mango")
 		2:
-			return "Postura - Fase 1 (3/4): Punta a la izquierda\nGira la muñeca hasta que la punta mire a tu mano izquierda"
+			return "Postura - Fase 1 (3/4): Punta a la izquierda\n" + (bien if agarre_va_bien else "Gira la muñeca hasta que la punta mire a tu mano izquierda")
 		3:
 			return "Postura - Fase 1 (4/4): Mantén el agarre\nNo lo sueltes: %d" % maxi(1, ceili(TIEMPOS_PASO_AGARRE[3] - tiempo_postura_estable))
 	return "Postura - Fase 1 (1/4): Toma el ganchillo\nPellizca la parte plana con pulgar e índice y levántalo"
