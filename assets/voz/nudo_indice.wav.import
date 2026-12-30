@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://dxvc7eel3kmqp"
-path="res://.godot/imported/nudo_meter.wav-28c93471a1fedfc32d8318692d039423.sample"
+uid="uid://c0urynp18atjj"
+path="res://.godot/imported/nudo_indice.wav-e84bcd0c645b174b46c95b16d070f17b.sample"
 
 [deps]
 
-source_file="res://assets/voz/nudo_meter.wav"
-dest_files=["res://.godot/imported/nudo_meter.wav-28c93471a1fedfc32d8318692d039423.sample"]
+source_file="res://assets/voz/nudo_indice.wav"
+dest_files=["res://.godot/imported/nudo_indice.wav-e84bcd0c645b174b46c95b16d070f17b.sample"]
 
 [params]
 

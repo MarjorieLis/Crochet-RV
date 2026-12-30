@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://c6oe066eqokmo"
-path="res://.godot/imported/nudo_lazo.wav-14569eed6766e9eb7ad724fb357afa06.sample"
+uid="uid://cjshdcnaun78a"
+path="res://.godot/imported/nudo_vuelta.wav-67af56f969223fdbc9c2b42e4e3f52c3.sample"
 
 [deps]
 
-source_file="res://assets/voz/nudo_lazo.wav"
-dest_files=["res://.godot/imported/nudo_lazo.wav-14569eed6766e9eb7ad724fb357afa06.sample"]
+source_file="res://assets/voz/nudo_vuelta.wav"
+dest_files=["res://.godot/imported/nudo_vuelta.wav-67af56f969223fdbc9c2b42e4e3f52c3.sample"]
 
 [params]
 
