@@ -111,6 +111,9 @@ const COOLDOWN_PASO_CROCHET: float = 1.25
 # Canasta y lámpara, quietas y al fondo.
 const CON_DECORACION: bool = true
 const SEGUNDOS_MENU_ABIERTO: float = 15.0
+# Altura de Ovillín: deja aire sobre el ovillo de lana para que no se toquen.
+const ALTURA_OVILLIN: float = 1.165
+const ALTURA_GLOBO: float = 1.09
 const COLOR_GLOBO := Color(1.0, 0.97, 0.90, 1.0)
 const COLOR_GLOBO_BIEN := Color(0.82, 0.97, 0.84, 1.0)
 const ANCHO_HEBRA_GLOBO: float = 0.50
@@ -317,6 +320,7 @@ var panel_lecciones: Node3D
 var panel_colores: Node3D
 var base_panel_botones: MeshInstance3D
 var mallas_panel_botones: Array = []
+var globo_raiz: Node3D
 var fondo_globo: MeshInstance3D
 var ovillin_titulo: Label3D
 var globo_hebra: MeshInstance3D
@@ -1046,7 +1050,7 @@ func _registrar_error_postura(texto_error: String, delta: float) -> void:
 
 func _crear_mascota_ovillin() -> void:
 	ovillin_raiz = Node3D.new()
-	ovillin_raiz.position = Vector3(-0.32, 1.14, -1.62)
+	ovillin_raiz.position = Vector3(-0.32, ALTURA_OVILLIN, -1.62)
 	ovillin_raiz.rotation = Vector3(0.0, 0.08, 0.0)
 	estacion.add_child(ovillin_raiz)
 
@@ -1117,17 +1121,20 @@ func _crear_mascota_ovillin() -> void:
 	var mat_globo := StandardMaterial3D.new()
 	mat_globo.albedo_color = COLOR_GLOBO
 	mat_globo.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	globo_raiz = Node3D.new()
+	globo_raiz.position.y = ALTURA_GLOBO - ALTURA_OVILLIN
+	ovillin_raiz.add_child(globo_raiz)
 	fondo_globo = MeshInstance3D.new()
 	fondo_globo.mesh = MaterialesVisualesXR.crear_panel_redondeado(Vector3(0.62, 0.23, 0.010), 0.042)
 	fondo_globo.material_override = mat_globo
 	fondo_globo.position = Vector3(0.42, 0.03, -0.008)
-	ovillin_raiz.add_child(fondo_globo)
+	globo_raiz.add_child(fondo_globo)
 	var malla_pico := PrismMesh.new()
 	malla_pico.size = Vector3(0.050, 0.040, 0.008)
 	var pico := MeshInstance3D.new()
 	pico.mesh = malla_pico
 	pico.material_override = mat_globo
-	pico.position = Vector3(-0.322, 0.0, 0.0)
+	pico.position = Vector3(-0.322, 0.045, 0.0)
 	pico.rotation.z = PI * 0.5
 	fondo_globo.add_child(pico)
 
@@ -1140,7 +1147,7 @@ func _crear_mascota_ovillin() -> void:
 	ovillin_titulo.outline_size = 0
 	ovillin_titulo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ovillin_titulo.width = 870.0
-	ovillin_raiz.add_child(ovillin_titulo)
+	globo_raiz.add_child(ovillin_titulo)
 
 	ovillin_globo = Label3D.new()
 	ovillin_globo.font_size = 48
@@ -1149,7 +1156,7 @@ func _crear_mascota_ovillin() -> void:
 	ovillin_globo.outline_size = 0
 	ovillin_globo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ovillin_globo.width = 870.0
-	ovillin_raiz.add_child(ovillin_globo)
+	globo_raiz.add_child(ovillin_globo)
 
 	# El avance es una hebra que se va tejiendo con una bolita en la punta.
 	var mat_pista := StandardMaterial3D.new()
@@ -1159,21 +1166,21 @@ func _crear_mascota_ovillin() -> void:
 	pista.mesh = MaterialesVisualesXR.crear_panel_redondeado(Vector3(ANCHO_HEBRA_GLOBO, 0.007, 0.002), 0.0035)
 	pista.material_override = mat_pista
 	pista.position = Vector3(0.42, -0.066, 0.000)
-	ovillin_raiz.add_child(pista)
+	globo_raiz.add_child(pista)
 	var mat_hebra := StandardMaterial3D.new()
 	mat_hebra.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat_hebra.albedo_color = Color(0.98, 0.58, 0.20, 1.0)
 	globo_hebra = MeshInstance3D.new()
 	globo_hebra.mesh = MaterialesVisualesXR.crear_panel_redondeado(Vector3(ANCHO_HEBRA_GLOBO, 0.009, 0.003), 0.0045)
 	globo_hebra.material_override = mat_hebra
-	ovillin_raiz.add_child(globo_hebra)
+	globo_raiz.add_child(globo_hebra)
 	var malla_bolita := SphereMesh.new()
 	malla_bolita.radius = 0.011
 	malla_bolita.height = 0.022
 	globo_bolita = MeshInstance3D.new()
 	globo_bolita.mesh = malla_bolita
 	globo_bolita.material_override = mat_hebra
-	ovillin_raiz.add_child(globo_bolita)
+	globo_raiz.add_child(globo_bolita)
 	_poner_texto_globo("¡Vamos paso a paso!")
 
 
@@ -1255,7 +1262,9 @@ func _actualizar_ovillin(delta: float) -> void:
 	if tiempo_salto > 0.0:
 		tiempo_salto = maxf(0.0, tiempo_salto - delta)
 		rebote += absf(sin((0.7 - tiempo_salto) / 0.7 * TAU)) * 0.030
-	ovillin_raiz.position.y = 1.09 + rebote
+	ovillin_raiz.position.y = ALTURA_OVILLIN + rebote
+	# El globo se queda quieto aunque Ovillín salte: así se lee bien.
+	globo_raiz.position.y = ALTURA_GLOBO - ovillin_raiz.position.y
 	_actualizar_globo(delta)
 	_actualizar_chispas(delta)
 	if ovillin_brazo_izq and ovillin_brazo_der:
@@ -1846,7 +1855,7 @@ func _crear_ambientacion_taller() -> void:
 	# Canastita decorativa de mini ovillos en la esquina trasera izquierda de la mesa (modelo Blender).
 	var canasta := Node3D.new()
 	canasta.name = "CanastaOvillos"
-	canasta.position = Vector3(-0.66, 0.80, -2.08)
+	canasta.position = Vector3(-0.74, 0.80, -2.04)
 	estacion.add_child(canasta)
 
 	var escena_canasta := load("res://assets/modelos/woven-basket-round.glb") as PackedScene
