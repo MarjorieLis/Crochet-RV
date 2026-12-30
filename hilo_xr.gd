@@ -511,7 +511,8 @@ func soltar_trabajo_en_mesa() -> void:
 func soltar_punta() -> void:
 	arrastrando = false
 	if estado_hilo == EstadoHilo.LIBRE:
-		_relajar_cadena(0.016)
+		if not (enhebrado_menique_fijo or enhebrado_anular_fijo or enhebrado_indice_fijo):
+			_relajar_cadena(0.016)
 		_actualizar_malla()
 	elif estado_hilo in [EstadoHilo.CADENETA, EstadoHilo.PUNTO_BAJO]:
 		usando_tension_manual = false
