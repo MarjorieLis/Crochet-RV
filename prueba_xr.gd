@@ -99,6 +99,8 @@ const FACTOR_RADIO_ARO_ANCHO_MANO: float = 0.24
 const FACTOR_OFFSET_PALMA_ANCHO_MANO: float = 0.30
 const FACTOR_OFFSET_DORSO_ANCHO_MANO: float = 0.32
 const FACTOR_INDICE_EXTENDIDO_MIN: float = 0.015
+const MARGEN_LADO_LANA: float = 0.006
+const MARGEN_ENCIMA_INDICE: float = 0.010
 const MOSTRAR_DEBUG_NORMAL_PALMA: bool = false
 
 const COLOR_GANCHILLO_NORMAL: Color = Color(1.0, 1.0, 1.0, 1.0)
@@ -155,9 +157,21 @@ var prepara_mano_ok: bool = false
 var pinza_tejido_ok: bool = false
 var salio_aro_anterior: bool = true
 var lado_anterior_p1: float = 0.0
+var p1_lado_inicializado: bool = false
+var p1_visto_dorso: bool = false
+var p2_visto_anular: bool = false
 var lado_anterior_p3: float = 0.0
+var p3_lado_inicializado: bool = false
 var cruzo_dorso_p3: bool = false
+var p3_fase_dorso: bool = false
+var p3_fase_detras: bool = false
 var tiempo_tracking_perdido_izq: float = 0.0
+var tiempo_tracking_perdido_der: float = 0.0
+var pos_aro_1_compartida: Vector3 = Vector3.ZERO
+var pos_aro_2_compartida: Vector3 = Vector3.ZERO
+var pos_aro_3_compartida: Vector3 = Vector3.ZERO
+var _debug_normal_linea: MeshInstance3D
+var _debug_palma_label: Label3D
 var tiempo_error_activo: float = 0.0
 var error_actual_postura: String = ""
 var cooldown_correccion_postura: float = 0.0
@@ -331,7 +345,7 @@ func _process(delta: float) -> void:
 					or (leccion_activa == LeccionActiva.PUNTO_BAJO and (paso_punto_bajo != PasoPuntoBajo.ENHEBRAR_DEDOS or enhebrado_indice_ok))
 				)
 			)
-			if tejer_dedos:
+			if tejer_dedos and leccion_activa != LeccionActiva.POSTURA:
 				hilo_xr.actualizar_mano_izquierda_tejer(
 					mano_izq["punta_indice"],
 					mano_izq["anular_punta"],
@@ -388,6 +402,20 @@ func _crear_estado_mano(
 		"eje_indice": Vector3.FORWARD,
 		"anular_punta": Vector3.ZERO,
 		"palma": Vector3.ZERO,
+		"muneca": Vector3.ZERO,
+		"indice_prox": Vector3.ZERO,
+		"indice_inter": Vector3.ZERO,
+		"indice_tip": Vector3.ZERO,
+		"medio_prox": Vector3.ZERO,
+		"medio_inter": Vector3.ZERO,
+		"medio_tip": Vector3.ZERO,
+		"anular_prox": Vector3.ZERO,
+		"anular_inter": Vector3.ZERO,
+		"anular_tip": Vector3.ZERO,
+		"menique_prox": Vector3.ZERO,
+		"menique_inter": Vector3.ZERO,
+		"menique_tip": Vector3.ZERO,
+		"normal_palma": Vector3.BACK,
 		"disponible": false,
 		"tiempo_sin_pinza": 0.0,
 		"tiempo_sin_tracking": 0.0,
@@ -906,6 +934,8 @@ func _registrar_error_postura(texto_error: String, delta: float) -> void:
 		alerta_correccion = texto_error
 		tiempo_alerta_correccion = 3.2
 		cooldown_correccion_postura = COOLDOWN_CORRECCION
+		ultimo_texto_hablado = ""
+		ultimo_clip_ovillin = ""
 		_hablar_ovillin(texto_error)
 
 
@@ -1038,7 +1068,7 @@ func _cargar_voces_ovillin() -> void:
 	voces_ovillin.clear()
 	var claves: Array[String] = [
 		"bienvenida", "postura_ganchillo", "postura_prepara", "postura_menique", "postura_anular", "postura_anillo", "postura_tensar", "postura_mantener", "postura_sosten",
-		"corr_gira_palma", "corr_levanta_indice", "corr_detras_indice", "corr_junta_pulgar_medio",
+		"corr_gira_palma", "corr_levanta_indice", "corr_detras_indice", "corr_junta_pulgar_medio", "corr_desde_atras",
 		"enhebra_cadena", "toma_ganchillo",
 		"nudo_estirar", "nudo_lazo", "nudo_meter", "nudo_enganchar", "nudo_sacar", "nudo_ajustar",
 		"cadeneta_lazada", "cadeneta_pasar",
@@ -1071,12 +1101,6 @@ func _resolver_clave_voz_ovillin(limpio: String) -> String:
 		if t.contains("cadeneta"):
 			return "demo_cadeneta"
 		return "demo_nudo"
-	if t.contains("postura - fase 1"):
-		return "postura_ganchillo"
-	if t.contains("prepara tu mano"):
-		return "postura_prepara"
-	if t.contains("sostén el tejido") or t.contains("sosten el tejido"):
-		return "postura_sosten"
 	if t.contains("gira la palma hacia ti"):
 		return "corr_gira_palma"
 	if t.contains("levanta el índice") or t.contains("levanta el indice"):
@@ -1085,6 +1109,14 @@ func _resolver_clave_voz_ovillin(limpio: String) -> String:
 		return "corr_detras_indice"
 	if t.contains("junta el pulgar y el dedo medio"):
 		return "corr_junta_pulgar_medio"
+	if t.contains("desde atrás, entre meñique y anular"):
+		return "corr_desde_atras"
+	if t.contains("postura - fase 1"):
+		return "postura_ganchillo"
+	if t.contains("prepara tu mano"):
+		return "postura_prepara"
+	if t.contains("sostén el tejido") or t.contains("sosten el tejido"):
+		return "postura_sosten"
 	if t.contains("postura - fase 2") and t.contains("meñique"):
 		return "postura_menique"
 	if t.contains("postura - fase 2") and t.contains("anular y medio"):
@@ -1381,32 +1413,35 @@ func _actualizar_guia_visual_postura() -> void:
 		return
 
 	var subpaso: int = 1 if not enhebrado_menique_ok else (2 if not enhebrado_anular_ok else (3 if not enhebrado_indice_ok else 4))
-	if subpaso == 1 and hilo_xr:
+	if not prepara_mano_ok:
+		etiqueta_objetivo_3d.text = "Palma hacia ti, índice arriba ↑"
+		etiqueta_objetivo_3d.modulate = Color(1.0, 0.90, 0.42, 1.0)
+		etiqueta_objetivo_3d.global_position = mano_izq.get("palma", ovillo.global_position) + Vector3(0.0, 0.095 + bob, 0.0)
+	elif subpaso == 1 and hilo_xr:
 		if mano_der["agarrando"] != "hilo":
 			etiqueta_objetivo_3d.text = "Fase 2: Toma la lana ↓"
 			etiqueta_objetivo_3d.modulate = Color(1.0, 0.90, 0.42, 1.0)
 			etiqueta_objetivo_3d.global_position = hilo_xr.obtener_punta_global() + Vector3(0.0, 0.055 + bob, 0.0)
 		else:
-			var p_m: Vector3 = mano_izq.get("menique", ovillo.global_position)
-			var p_a: Vector3 = mano_izq.get("anular_punta", p_m)
-			etiqueta_objetivo_3d.text = "1. Entre meñique y anular ↓"
+			var p_aro1_e: Vector3 = pos_aro_1_compartida if pos_aro_1_compartida != Vector3.ZERO else mano_izq.get("menique", ovillo.global_position)
+			etiqueta_objetivo_3d.text = "1. Desde atrás entre meñique y anular"
 			etiqueta_objetivo_3d.modulate = Color(0.45, 0.94, 1.0, 1.0)
-			etiqueta_objetivo_3d.global_position = p_m.lerp(p_a, 0.50) + Vector3(0.0, 0.055 + bob, 0.0)
+			etiqueta_objetivo_3d.global_position = p_aro1_e + Vector3(0.0, 0.060 + bob, 0.0)
 	elif subpaso == 2:
-		var p_anu_etq: Vector3 = mano_izq.get("anular_punta", ovillo.global_position + Vector3(0.06, 0.08, 0.06))
-		etiqueta_objetivo_3d.text = "2. Sobre anular y medio"
+		var p_aro2_e: Vector3 = pos_aro_2_compartida if pos_aro_2_compartida != Vector3.ZERO else mano_izq.get("anular_punta", ovillo.global_position)
+		etiqueta_objetivo_3d.text = "2. Por delante: anular → medio"
 		etiqueta_objetivo_3d.modulate = Color(0.45, 0.94, 1.0, 1.0)
-		etiqueta_objetivo_3d.global_position = p_anu_etq + Vector3(0.0, 0.055 + bob, 0.0)
+		etiqueta_objetivo_3d.global_position = p_aro2_e + Vector3(0.0, 0.060 + bob, 0.0)
 	elif subpaso == 3:
-		var p_ind_etq: Vector3 = mano_izq.get("punta_indice", ovillo.global_position + Vector3(0.08, 0.10, 0.08))
-		etiqueta_objetivo_3d.text = "3. Detrás del índice ↑"
+		var p_aro3_e: Vector3 = pos_aro_3_compartida if pos_aro_3_compartida != Vector3.ZERO else mano_izq.get("punta_indice", ovillo.global_position)
+		etiqueta_objetivo_3d.text = "3. Detrás y encima del índice ↑"
 		etiqueta_objetivo_3d.modulate = Color(0.52, 0.98, 0.68, 1.0)
-		etiqueta_objetivo_3d.global_position = p_ind_etq + Vector3(0.0, 0.055 + bob, 0.0)
+		etiqueta_objetivo_3d.global_position = p_aro3_e + Vector3(0.0, 0.065 + bob, 0.0)
 	else:
-		var p_ind_ok: Vector3 = mano_izq.get("punta_indice", ovillo.global_position + Vector3(0.08, 0.10, 0.08))
-		etiqueta_objetivo_3d.text = "¡Mantén la tensión! ✓"
+		var p_pinza_e: Vector3 = mano_izq.get("punta_pulgar", ovillo.global_position).lerp(mano_izq.get("medio_tip", ovillo.global_position), 0.50)
+		etiqueta_objetivo_3d.text = "Junta pulgar y medio ✓"
 		etiqueta_objetivo_3d.modulate = Color(0.42, 1.0, 0.62, 1.0)
-		etiqueta_objetivo_3d.global_position = p_ind_ok + Vector3(0.0, 0.055 + bob, 0.0)
+		etiqueta_objetivo_3d.global_position = p_pinza_e + Vector3(0.0, 0.060 + bob, 0.0)
 
 
 func _desbloquear_recompensa(clave_etapa: String) -> void:
@@ -1690,6 +1725,22 @@ func _actualizar_mano(mano: Dictionary, otra_mano: Dictionary, delta: float) -> 
 	mano["menique"] = datos_pinza["menique"]
 	mano["punta_pulgar"] = datos_pinza["punta_pulgar"]
 	mano["palma"] = mano["palma"].lerp(datos_pinza["palma"], suavizado) if prev_disp and mano["palma"] != Vector3.ZERO else datos_pinza["palma"]
+	# Copiar y suavizar articulaciones completas y normal de la palma
+	var claves_art: Array[String] = [
+		"muneca",
+		"indice_prox", "indice_inter", "indice_tip",
+		"medio_prox", "medio_inter", "medio_tip",
+		"anular_prox", "anular_inter", "anular_tip",
+		"menique_prox", "menique_inter", "menique_tip",
+	]
+	for k in claves_art:
+		var val_nuevo: Vector3 = datos_pinza.get(k, Vector3.ZERO)
+		var val_prev: Vector3 = mano.get(k, Vector3.ZERO)
+		mano[k] = val_prev.lerp(val_nuevo, suavizado) if prev_disp and val_prev != Vector3.ZERO else val_nuevo
+	var n_nueva: Vector3 = datos_pinza.get("normal_palma", Vector3.BACK)
+	var n_prev: Vector3 = mano.get("normal_palma", Vector3.BACK)
+	var n_suave: Vector3 = n_prev.lerp(n_nueva, suavizado) if prev_disp and n_prev.length_squared() >= 0.0001 else n_nueva
+	mano["normal_palma"] = n_suave.normalized() if n_suave.length_squared() >= 0.0001 else Vector3.BACK
 
 	if modo_demo:
 		if mano["agarrando"] != "":
@@ -2312,12 +2363,13 @@ func _evaluar_paso_leccion(delta: float) -> void:
 
 
 func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
-	if aro_enhebrado_1:
-		aro_enhebrado_1.visible = false
-	if aro_enhebrado_2:
-		aro_enhebrado_2.visible = false
-	if aro_enhebrado_3:
-		aro_enhebrado_3.visible = false
+	if not (leccion_activa == LeccionActiva.POSTURA and prepara_mano_ok):
+		if aro_enhebrado_1:
+			aro_enhebrado_1.visible = false
+		if aro_enhebrado_2:
+			aro_enhebrado_2.visible = false
+		if aro_enhebrado_3:
+			aro_enhebrado_3.visible = false
 
 	if not mano_izq["disponible"]:
 		tiempo_postura_estable = maxf(0.0, tiempo_postura_estable - delta)
@@ -2365,6 +2417,7 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 		var m_muneca: Vector3 = mano_izq.get("muneca", p_pal)
 		var m_ind_prox: Vector3 = mano_izq.get("indice_prox", p_ind)
 		var m_ind_inter: Vector3 = mano_izq.get("indice_inter", p_ind)
+		var m_ind_tip: Vector3 = mano_izq.get("indice_tip", p_ind)
 		var m_med_prox: Vector3 = mano_izq.get("medio_prox", p_med)
 		var m_med_inter: Vector3 = mano_izq.get("medio_inter", p_med)
 		var m_med_tip: Vector3 = mano_izq.get("medio_tip", p_med_p)
@@ -2378,7 +2431,7 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 
 		var ancho_mano: float = maxf(0.050, m_ind_prox.distance_to(m_men_prox))
 		var radio_aro: float = ancho_mano * FACTOR_RADIO_ARO_ANCHO_MANO
-		# Evitar que los radios de aros consecutivos se solapen
+		# Puntos medios PROXIMAL-INTERMEDIATE reales de cada dedo (compartidos por aros, guías e hilo)
 		var mid_men: Vector3 = m_men_prox.lerp(m_men_inter, 0.5)
 		var mid_anu: Vector3 = m_anu_prox.lerp(m_anu_inter, 0.5)
 		var mid_med: Vector3 = m_med_prox.lerp(m_med_inter, 0.5)
@@ -2387,6 +2440,9 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 		var pos_aro_1: Vector3 = mid_men.lerp(mid_anu, 0.5)
 		var pos_aro_2: Vector3 = mid_med + n_palma * (ancho_mano * FACTOR_OFFSET_PALMA_ANCHO_MANO)
 		var pos_aro_3: Vector3 = mid_ind - n_palma * (ancho_mano * FACTOR_OFFSET_DORSO_ANCHO_MANO)
+		pos_aro_1_compartida = pos_aro_1
+		pos_aro_2_compartida = pos_aro_2
+		pos_aro_3_compartida = pos_aro_3
 		var dist_12: float = pos_aro_1.distance_to(pos_aro_2)
 		var dist_23: float = pos_aro_2.distance_to(pos_aro_3)
 		radio_aro = minf(radio_aro, minf(dist_12, dist_23) * 0.44)
@@ -2395,21 +2451,61 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 		if cooldown_correccion_postura > 0.0:
 			cooldown_correccion_postura = maxf(0.0, cooldown_correccion_postura - delta)
 
-		# Verificar tracking de la mano izquierda con gracia de 0.6 s
+		# Tolerancia de tracking para mano izquierda y derecha (0.6 s)
 		if not mano_izq.get("disponible", false):
 			tiempo_tracking_perdido_izq += delta
-			if tiempo_tracking_perdido_izq <= GRACIA_TRACKING_PERDIDO:
-				return false
 			return false
 		else:
 			tiempo_tracking_perdido_izq = 0.0
+
+		if not mano_der.get("disponible", false):
+			tiempo_tracking_perdido_der += delta
+			if tiempo_tracking_perdido_der <= GRACIA_TRACKING_PERDIDO:
+				return false
+		else:
+			tiempo_tracking_perdido_der = 0.0
 
 		var dir_cam: Vector3 = Vector3.BACK
 		var cam_xr := get_viewport().get_camera_3d()
 		if cam_xr:
 			dir_cam = (cam_xr.global_position - p_pal).normalized()
 		var palma_hacia_cara: bool = n_palma.dot(dir_cam) >= PALMA_DOT_MIN
-		var indice_extendido: bool = p_ind.y >= p_pal.y + FACTOR_INDICE_EXTENDIDO_MIN
+		# Punto 6: índice recto (ángulo entre PROX->INTER e INTER->TIP) y apuntando hacia arriba
+		var seg_ind_1: Vector3 = (m_ind_inter - m_ind_prox).normalized()
+		var seg_ind_2: Vector3 = (m_ind_tip - m_ind_inter).normalized()
+		var indice_recto: bool = seg_ind_1.dot(seg_ind_2) >= 0.72
+		var indice_arriba: bool = seg_ind_1.y >= 0.35 and m_ind_tip.y >= p_pal.y + FACTOR_INDICE_EXTENDIDO_MIN
+		var indice_extendido: bool = indice_recto and indice_arriba
+
+		# Punto 12: ayuda visual de depuración desactivable (normal + etiqueta lado dorso/palma)
+		if MOSTRAR_DEBUG_NORMAL_PALMA:
+			if not _debug_normal_linea:
+				_debug_normal_linea = MeshInstance3D.new()
+				var cyl_dbg := CylinderMesh.new()
+				cyl_dbg.top_radius = 0.002
+				cyl_dbg.bottom_radius = 0.004
+				cyl_dbg.height = 0.08
+				var mat_dbg := StandardMaterial3D.new()
+				mat_dbg.albedo_color = Color(1.0, 0.2, 0.9, 1.0)
+				mat_dbg.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				_debug_normal_linea.mesh = cyl_dbg
+				_debug_normal_linea.material_override = mat_dbg
+				estacion.add_child(_debug_normal_linea)
+			if not _debug_palma_label:
+				_debug_palma_label = Label3D.new()
+				_debug_palma_label.font_size = 20
+				_debug_palma_label.pixel_size = 0.0011
+				_debug_palma_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+				estacion.add_child(_debug_palma_label)
+			_debug_normal_linea.visible = true
+			_debug_normal_linea.global_position = p_pal + n_palma * 0.04
+			_debug_normal_linea.look_at(_debug_normal_linea.global_position + n_palma, Vector3.UP)
+			_debug_normal_linea.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+			var p_dbg_hilo: Vector3 = hilo_xr.obtener_punta_global()
+			var lado_dbg: float = (p_dbg_hilo - p_pal).dot(n_palma)
+			_debug_palma_label.visible = true
+			_debug_palma_label.global_position = p_pal + Vector3(0.0, 0.12, 0.0)
+			_debug_palma_label.text = "n·cam=%.2f | %s" % [n_palma.dot(dir_cam), "PALMA" if lado_dbg > 0.0 else "DORSO"]
 
 		# Paso 0: Prepara tu mano (palma hacia la cámara + índice extendido durante 0.6 s)
 		if not prepara_mano_ok:
@@ -2457,86 +2553,104 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 		var hilo_en_der: bool = mano_der["agarrando"] == "hilo"
 		var punta_hilo: Vector3 = hilo_xr.obtener_punta_global()
 
-		# Paso 1: la punta cruza del dorso (<0) a la palma (>0) por el hueco meñique/anular
+		# Paso 1 (Punto 3 + A): dorso (< -MARGEN) cerca del hueco y después cruzar a palma (> +MARGEN) dentro del aro 1.
 		if not enhebrado_menique_ok:
 			var lado_p1: float = (punta_hilo - pos_aro_1).dot(n_palma)
-			var en_aro_1: bool = hilo_en_der and punta_hilo.distance_to(pos_aro_1) <= tol_aro
-			if en_aro_1:
-				var cruzo_dorso_a_palma: bool = lado_anterior_p1 <= 0.0 and lado_p1 >= 0.0
-				if cruzo_dorso_a_palma or lado_p1 > 0.0:
-					_registrar_error_postura("", delta)
-					tiempo_enhebrado_dedo += delta
-					if tiempo_enhebrado_dedo >= 0.30:
-						tiempo_enhebrado_dedo = 0.0
-						cooldown_enhebrado_dedo = 0.50
-						enhebrado_menique_ok = true
-						salio_aro_anterior = false
-						hilo_xr.actualizar_guia_enhebrado(true, false, false, p_men, p_anu, p_ind, p_pal, p_med, p_med_p, p_pul)
-						if sonido_xr:
-							sonido_xr.reproducir_paso()
-						_actualizar_ui_paso()
-			else:
-				tiempo_enhebrado_dedo = maxf(0.0, tiempo_enhebrado_dedo - delta)
+			if not p1_lado_inicializado:
+				lado_anterior_p1 = lado_p1
+				p1_lado_inicializado = true
+			var dist_aro_1: float = punta_hilo.distance_to(pos_aro_1)
+			var cerca_aro_1: bool = dist_aro_1 <= tol_aro
+			if dist_aro_1 > tol_aro * 1.4:
+				p1_visto_dorso = false
+			if hilo_en_der and cerca_aro_1 and lado_p1 < -MARGEN_LADO_LANA:
+				p1_visto_dorso = true
+				_actualizar_feedback_aro_enhebrado(aro_enhebrado_1, Color(0.24, 0.78, 1.0, 0.90), 0.55)
+				_registrar_error_postura("", delta)
+			if hilo_en_der and cerca_aro_1 and lado_p1 > MARGEN_LADO_LANA and p1_visto_dorso:
+				_registrar_error_postura("", delta)
+				enhebrado_menique_ok = true
+				salio_aro_anterior = false
+				cooldown_enhebrado_dedo = 0.40
+				hilo_xr.actualizar_guia_enhebrado(true, false, false, mid_men, mid_anu, mid_ind, p_pal, mid_med, m_med_tip, p_pul)
+				if sonido_xr:
+					sonido_xr.reproducir_paso()
+				_actualizar_ui_paso()
+			elif hilo_en_der and cerca_aro_1 and lado_p1 > MARGEN_LADO_LANA and not p1_visto_dorso:
+				_registrar_error_postura("Pasa la lana desde atrás, entre meñique y anular", delta)
 			lado_anterior_p1 = lado_p1
 			return false
 
-		# Paso 2: exigir salir del aro 1 antes de contar el 2; lado de la palma (>0) hacia dedo medio
+		# Paso 2 (Punto 4 + A): salir del aro 1, pasar por delante del ANULAR y después por delante del MEDIO (lado palma > +MARGEN).
 		if not enhebrado_anular_ok:
-			hilo_xr.actualizar_guia_enhebrado(true, false, false, p_men, p_anu, p_ind, p_pal, p_med, p_med_p, p_pul)
+			hilo_xr.actualizar_guia_enhebrado(true, false, false, mid_men, mid_anu, mid_ind, p_pal, mid_med, m_med_tip, p_pul)
 			if not salio_aro_anterior:
 				if punta_hilo.distance_to(pos_aro_1) > tol_aro * 1.15:
 					salio_aro_anterior = true
 				return false
-			var lado_p2: float = (punta_hilo - mid_med).dot(n_palma)
-			var en_aro_2: bool = hilo_en_der and punta_hilo.distance_to(pos_aro_2) <= tol_aro
-			if en_aro_2 and lado_p2 > 0.0:
+			var lado_anu: float = (punta_hilo - mid_anu).dot(n_palma)
+			var lado_med: float = (punta_hilo - mid_med).dot(n_palma)
+			if hilo_en_der and lado_anu > MARGEN_LADO_LANA and punta_hilo.distance_to(mid_anu) <= tol_aro * 1.25:
+				p2_visto_anular = true
+				_actualizar_feedback_aro_enhebrado(aro_enhebrado_2, Color(1.0, 0.80, 0.25, 0.90), 0.55)
 				_registrar_error_postura("", delta)
-				tiempo_enhebrado_dedo += delta
-				if tiempo_enhebrado_dedo >= 0.30:
-					tiempo_enhebrado_dedo = 0.0
-					cooldown_enhebrado_dedo = 0.50
-					enhebrado_anular_ok = true
-					salio_aro_anterior = false
-					cruzo_dorso_p3 = false
-					hilo_xr.actualizar_guia_enhebrado(true, true, false, p_men, p_anu, p_ind, p_pal, p_med, p_med_p, p_pul)
-					if sonido_xr:
-						sonido_xr.reproducir_paso()
-					_actualizar_ui_paso()
-			else:
-				tiempo_enhebrado_dedo = maxf(0.0, tiempo_enhebrado_dedo - delta)
+			if p2_visto_anular and hilo_en_der and lado_med > MARGEN_LADO_LANA and punta_hilo.distance_to(pos_aro_2) <= tol_aro * 1.25:
+				enhebrado_anular_ok = true
+				salio_aro_anterior = false
+				p3_fase_dorso = false
+				p3_fase_detras = false
+				cruzo_dorso_p3 = false
+				cooldown_enhebrado_dedo = 0.40
+				hilo_xr.actualizar_guia_enhebrado(true, true, false, mid_men, mid_anu, mid_ind, p_pal, mid_med, m_med_tip, p_pul)
+				if sonido_xr:
+					sonido_xr.reproducir_paso()
+				_actualizar_ui_paso()
 			return false
 
-		# Paso 3: exigir salir del aro 2; cruzar al dorso (<0) por detrás del índice y volver adelante
+		# Paso 3 (Punto 5 + A + B): 3 fases guardadas con MARGEN_LADO_LANA y altura respecto a m_ind_tip.
 		if not enhebrado_indice_ok:
-			hilo_xr.actualizar_guia_enhebrado(true, true, false, p_men, p_anu, p_ind, p_pal, p_med, p_med_p, p_pul)
+			hilo_xr.actualizar_guia_enhebrado(true, true, false, mid_men, mid_anu, mid_ind, p_pal, mid_med, m_med_tip, p_pul)
 			if not salio_aro_anterior:
 				if punta_hilo.distance_to(pos_aro_2) > tol_aro * 1.15:
 					salio_aro_anterior = true
 				return false
+			var gap_med_ind: Vector3 = mid_med.lerp(mid_ind, 0.5)
+			var lado_gap: float = (punta_hilo - gap_med_ind).dot(n_palma)
 			var lado_p3: float = (punta_hilo - mid_ind).dot(n_palma)
-			if lado_p3 < 0.0 and punta_hilo.distance_to(pos_aro_3) <= tol_aro * 1.25:
-				cruzo_dorso_p3 = true
-				_registrar_error_postura("", delta)
-			elif hilo_en_der and punta_hilo.distance_to(mid_ind) <= tol_aro * 1.2 and lado_p3 > 0.0 and not cruzo_dorso_p3:
-				_registrar_error_postura("Pasa la lana por detrás del índice, no por delante", delta)
-			if cruzo_dorso_p3 and hilo_en_der and punta_hilo.distance_to(pos_aro_3) <= tol_aro * 1.25:
-				tiempo_enhebrado_dedo += delta
-				if tiempo_enhebrado_dedo >= 0.30:
-					tiempo_enhebrado_dedo = 0.0
-					cooldown_enhebrado_dedo = 0.50
+			if not p3_lado_inicializado:
+				lado_anterior_p3 = lado_p3
+				p3_lado_inicializado = true
+			if not p3_fase_dorso:
+				if hilo_en_der and lado_gap < -MARGEN_LADO_LANA and punta_hilo.distance_to(gap_med_ind) <= tol_aro * 1.35:
+					p3_fase_dorso = true
+					cruzo_dorso_p3 = true
+					_actualizar_feedback_aro_enhebrado(aro_enhebrado_3, Color(0.28, 0.92, 0.86, 0.90), 0.35)
+					_registrar_error_postura("", delta)
+				elif hilo_en_der and lado_p3 > MARGEN_LADO_LANA and punta_hilo.distance_to(mid_ind) <= tol_aro * 1.2:
+					_registrar_error_postura("Pasa la lana por detrás del índice, no por delante", delta)
+			elif not p3_fase_detras:
+				_actualizar_feedback_aro_enhebrado(aro_enhebrado_3, Color(0.28, 0.92, 0.86, 0.90), 0.45)
+				if hilo_en_der and lado_p3 < -MARGEN_LADO_LANA and punta_hilo.distance_to(pos_aro_3) <= tol_aro * 1.30:
+					p3_fase_detras = true
+					_actualizar_feedback_aro_enhebrado(aro_enhebrado_3, Color(0.28, 0.92, 0.86, 0.90), 0.75)
+					_registrar_error_postura("", delta)
+			else:
+				_actualizar_feedback_aro_enhebrado(aro_enhebrado_3, Color(0.28, 0.92, 0.86, 0.90), 0.80)
+				# Solo volver al lado de la palma (> +MARGEN) por encima de la punta del índice completa el Paso 3
+				var encima_ind: bool = punta_hilo.y >= m_ind_tip.y - MARGEN_ENCIMA_INDICE
+				if hilo_en_der and lado_p3 > MARGEN_LADO_LANA and encima_ind and punta_hilo.distance_to(m_ind_tip) <= tol_aro * 1.6:
 					enhebrado_indice_ok = true
+					cooldown_enhebrado_dedo = 0.40
 					_soltar_objeto_si_agarrado("hilo")
-					hilo_xr.actualizar_guia_enhebrado(true, true, true, p_men, p_anu, p_ind, p_pal, p_med, p_med_p, p_pul)
+					hilo_xr.actualizar_guia_enhebrado(true, true, true, mid_men, mid_anu, mid_ind, p_pal, mid_med, m_med_tip, p_pul)
 					if sonido_xr:
 						sonido_xr.reproducir_paso()
 					_actualizar_ui_paso()
-			else:
-				tiempo_enhebrado_dedo = maxf(0.0, tiempo_enhebrado_dedo - delta)
 			lado_anterior_p3 = lado_p3
 			return false
 
 		# Paso 4: Sostén el tejido — puntas de pulgar y medio <= 0.035 m con índice levantado durante 0.8 s
-		hilo_xr.actualizar_guia_enhebrado(true, true, true, p_men, p_anu, p_ind, p_pal, p_med, p_med_p, p_pul)
+		hilo_xr.actualizar_guia_enhebrado(true, true, true, mid_men, mid_anu, mid_ind, p_pal, mid_med, m_med_tip, p_pul)
 		var dist_pinza_pm: float = p_pul.distance_to(m_med_tip)
 		if dist_pinza_pm <= DIST_PINZA_TEJIDO_MAX and indice_extendido:
 			_registrar_error_postura("", delta)
@@ -2997,9 +3111,31 @@ func _reiniciar_leccion() -> void:
 	if leccion_activa == LeccionActiva.POSTURA:
 		paso_postura = PasoPostura.ENHEBRAR_DEDOS
 		fase_ganchillo_postura_ok = false
+		prepara_mano_ok = false
 		enhebrado_menique_ok = false
 		enhebrado_anular_ok = false
 		enhebrado_indice_ok = false
+		pinza_tejido_ok = false
+		salio_aro_anterior = true
+		lado_anterior_p1 = 0.0
+		p1_lado_inicializado = false
+		p1_visto_dorso = false
+		p2_visto_anular = false
+		lado_anterior_p3 = 0.0
+		p3_lado_inicializado = false
+		cruzo_dorso_p3 = false
+		p3_fase_dorso = false
+		p3_fase_detras = false
+		tiempo_enhebrado_dedo = 0.0
+		cooldown_enhebrado_dedo = 0.0
+		tiempo_tracking_perdido_izq = 0.0
+		tiempo_tracking_perdido_der = 0.0
+		pos_aro_1_compartida = Vector3.ZERO
+		pos_aro_2_compartida = Vector3.ZERO
+		pos_aro_3_compartida = Vector3.ZERO
+		tiempo_error_activo = 0.0
+		error_actual_postura = ""
+		cooldown_correccion_postura = 0.0
 		altura_enganche_izq = -1.0
 		pausa_post_enganche = 0.0
 		if hilo_xr:
@@ -3163,6 +3299,10 @@ func _animar_guia_enganche_izq() -> void:
 				punto_guia_animado.visible = false
 			return
 		if not enhebrado_indice_ok:
+			if not prepara_mano_ok:
+				_ocultar_trayectoria_guia()
+				punto_guia_animado.visible = false
+				return
 			if mano_der["agarrando"] != "hilo":
 				_ocultar_trayectoria_guia()
 				punto_guia_animado.visible = true
@@ -3170,15 +3310,16 @@ func _animar_guia_enganche_izq() -> void:
 				punto_guia_animado.scale = Vector3(pulso_p, pulso_p, pulso_p)
 				return
 			punto_guia_animado.visible = false
-			var p_men_g: Vector3 = mano_izq.get("menique", mano_izq.get("palma", ovillo.global_position))
-			var p_anu_g: Vector3 = mano_izq.get("anular_punta", p_men_g)
-			var p_med_g: Vector3 = mano_izq.get("medio", p_anu_g)
-			var p_ind_g: Vector3 = mano_izq.get("punta_indice", p_med_g)
-			var destino_p: Vector3 = (
-				p_men_g.lerp(p_anu_g, 0.50) if not enhebrado_menique_ok
-				else (p_anu_g.lerp(p_med_g, 0.50) if not enhebrado_anular_ok else p_ind_g)
-			)
-			_actualizar_trayectoria_guia([hilo_xr.obtener_punta_global(), destino_p], 0.0)
+			var p_g1: Vector3 = pos_aro_1_compartida if pos_aro_1_compartida != Vector3.ZERO else mano_izq.get("menique", ovillo.global_position)
+			var p_g2: Vector3 = pos_aro_2_compartida if pos_aro_2_compartida != Vector3.ZERO else mano_izq.get("medio", p_g1)
+			var p_g3: Vector3 = pos_aro_3_compartida if pos_aro_3_compartida != Vector3.ZERO else mano_izq.get("punta_indice", p_g2)
+			if not enhebrado_menique_ok:
+				_actualizar_trayectoria_guia([hilo_xr.obtener_punta_global(), p_g1], 0.0)
+			elif not enhebrado_anular_ok:
+				_actualizar_trayectoria_guia([p_g1, p_g2], 0.0)
+			else:
+				var p_ind_top: Vector3 = mano_izq.get("indice_tip", p_g3) - Vector3(0.0, MARGEN_ENCIMA_INDICE, 0.0)
+				_actualizar_trayectoria_guia([p_g2, p_g3, p_ind_top], 0.0)
 			return
 		_ocultar_trayectoria_guia()
 		punto_guia_animado.visible = false
@@ -3429,11 +3570,21 @@ func _calcular_progreso_actual() -> float:
 		if paso_postura == PasoPostura.COMPLETADO:
 			return 1.0
 		var base_p: float = 0.0
-		if mano_der["agarrando"] == "ganchillo":
-			base_p += 0.35
-		if mano_izq["agarrando"] == "hilo":
-			base_p += 0.35
-		return clampf(base_p + (tiempo_postura_estable / DURACION_POSTURA_ESTABLE) * 0.30, 0.0, 1.0)
+		if fase_ganchillo_postura_ok:
+			base_p += 0.20
+		if prepara_mano_ok:
+			base_p += 0.15
+		if enhebrado_menique_ok:
+			base_p += 0.20
+		if enhebrado_anular_ok:
+			base_p += 0.15
+		if enhebrado_indice_ok:
+			base_p += 0.15
+		if pinza_tejido_ok:
+			base_p += 0.15
+		elif enhebrado_indice_ok:
+			base_p += clampf(tiempo_postura_estable / TIEMPO_PINZA_TEJIDO, 0.0, 1.0) * 0.15
+		return clampf(base_p, 0.0, 1.0)
 
 	if leccion_activa == LeccionActiva.PUNTO_BAJO:
 		if paso_punto_bajo == PasoPuntoBajo.COMPLETADO:
@@ -3731,7 +3882,8 @@ func _aplicar_mensaje_tablero(texto_base: String) -> void:
 		panel_manos.visible = false
 
 	if not mostrando_resumen and not mostrando_transicion:
-		_hablar_ovillin(salida)
+		if not hay_alerta:
+			_hablar_ovillin(salida)
 		if borde_manos and borde_manos.material_override is StandardMaterial3D:
 			var mat_bm := borde_manos.material_override as StandardMaterial3D
 			if hay_alerta:
