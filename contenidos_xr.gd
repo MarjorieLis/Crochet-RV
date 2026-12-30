@@ -3,7 +3,7 @@ extends RefCounted
 # Textos y contenidos de las lecciones. Se pueden corregir aquí sin tocar la lógica de la aplicación.
 # Si cambia una frase que Ovillín dice en voz alta, hay que cambiarla también en generar_voces_ovillin.ps1.
 
-const VERSION_APP: String = "2.20"
+const VERSION_APP: String = "2.21"
 
 # Partes de cada demostración.
 const DEMOS: Dictionary = {

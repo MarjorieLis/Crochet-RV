@@ -1221,6 +1221,7 @@ func _poner_texto_globo(texto: String) -> void:
 	ovillin_titulo.text = texto.substr(0, corte) if corte > 0 else ""
 	ovillin_globo.text = texto.substr(corte + 1) if corte > 0 else texto
 	ovillin_globo.position = Vector3(0.42, 0.012 if corte > 0 else 0.035, 0.004)
+	ovillin_titulo.font_size = 40 if ovillin_titulo.text.length() <= 42 else 30
 	var largo: int = ovillin_globo.text.length()
 	ovillin_globo.font_size = 48 if largo <= 70 else (41 if largo <= 115 else 34)
 
@@ -1639,6 +1640,7 @@ func _mostrar_inicio() -> void:
 	for punto in puntos_guia_nudo + puntos_camino:
 		punto.visible = false
 	en_inicio = true
+	_actualizar_mensaje_general()
 	if reproductor_voz_ovillin:
 		reproductor_voz_ovillin.stop()
 	_reproducir_clip_ovillin("inicio_elige")
@@ -1669,6 +1671,7 @@ func _pulsar_inicio(clave: String) -> void:
 		"nuevo":
 			_reiniciar_todo()
 			en_inicio = true
+			_actualizar_mensaje_general()
 		"hilera":
 			_iniciar_reto_hilera()
 		"empezar":
@@ -4567,7 +4570,9 @@ func _continuar_a_cadeneta() -> void:
 	tiempo_postura_estable = 0.0
 	_reiniciar_vuelta_lazada()
 	if progreso_xr:
-		progreso_xr.iniciar_etapa()
+		# El reto es una sola etapa: su tiempo cuenta desde el nudo hasta el último punto bajo.
+		if not modo_reto_hilera:
+			progreso_xr.iniciar_etapa()
 	if hilo_xr:
 		hilo_xr.iniciar_modo_cadeneta(ganchillo)
 	if sonido_xr:
@@ -4594,7 +4599,9 @@ func _continuar_a_punto_bajo() -> void:
 	aviso_repeticion_dicho = false
 	_reiniciar_vuelta_lazada()
 	if progreso_xr:
-		progreso_xr.iniciar_etapa()
+		# El reto es una sola etapa: su tiempo cuenta desde el nudo hasta el último punto bajo.
+		if not modo_reto_hilera:
+			progreso_xr.iniciar_etapa()
 	if hilo_xr:
 		hilo_xr.iniciar_modo_punto_bajo(ganchillo, _obtener_total_puntos_bajos())
 	if sonido_xr:
@@ -5484,6 +5491,8 @@ func _aplicar_mensaje_tablero(texto_base: String) -> void:
 
 func _actualizar_mensaje_general() -> void:
 	if en_inicio:
+		if mensaje:
+			mensaje.visible = false
 		return
 	if not aviso_mano.is_empty():
 		_aplicar_mensaje_tablero(Contenidos.AVISO_MANOS[aviso_mano])
