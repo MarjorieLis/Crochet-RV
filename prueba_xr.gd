@@ -110,10 +110,11 @@ const LAZADA_SUBIDA: float = 0.012
 const LAZADA_FONDO_MIN: float = -0.009
 const COOLDOWN_PASO_CROCHET: float = 1.25
 const DemoManosXR = preload("res://demo_manos_xr.gd")
-const DURACION_CICLO_DEMO: float = 12.0
+const GuiaManosXR = preload("res://guia_manos_xr.gd")
+const DURACION_CICLO_DEMO: float = 45.0
 const DURACION_CICLO_DEMO_NUDO: float = 30.0
 const DURACION_CICLO_DEMO_CADENETA: float = 36.0
-const DURACION_CICLO_DEMO_PB: float = 22.0
+const DURACION_CICLO_DEMO_PB: float = 36.0
 const DURACION_POSTURA_ESTABLE: float = 1.35
 const PAUSA_TRANSICION_CADENETA: float = 4.5
 const COOLDOWN_BOTONES: float = 0.85
@@ -299,6 +300,9 @@ var cruce_sujeto: bool = false
 var salio_por_dentro: bool = false
 var punta_nudo_previa: Vector3 = Vector3.ZERO
 var demo_manos: Node3D
+var guia_manos: Node3D
+var clave_guia: String = ""
+var tiempo_en_guia: float = 0.0
 var paso_agarre_tejer: int = 0
 var lazada_vista_debajo: bool = false
 var lazada_lado_min: float = 0.0
@@ -403,7 +407,7 @@ func _process(delta: float) -> void:
 	_actualizar_mano(mano_der, mano_izq, delta)
 	_evaluar_botones_3d()
 
-	if demo_manos and (not modo_demo or leccion_activa == LeccionActiva.POSTURA):
+	if demo_manos and not modo_demo:
 		demo_manos.ocultar()
 	if en_pausa:
 		pass
@@ -437,6 +441,7 @@ func _process(delta: float) -> void:
 	_actualizar_anillo_guiahilo()
 	_actualizar_ovillin(delta)
 	_actualizar_guia_visual_postura()
+	_actualizar_ventana_guia(delta)
 
 	_tiempo_ui += delta
 	if _tiempo_ui >= 0.20:
@@ -1144,8 +1149,9 @@ func _cargar_voces_ovillin() -> void:
 		"pb_entrar", "pb_lazada1", "pb_sacar1", "pb_lazada2", "pb_cerrar",
 		"recompensa", "completado", "repite_pasos",
 		"reto_intro", "reto_cadeneta", "reto_pb", "reto_completado",
-		"demo_postura", "demo_pb",
+		
 		"demo_n1", "demo_n2", "demo_n3", "demo_n4", "demo_n5", "demo_c1", "demo_c2", "demo_c3", "demo_c4", "demo_c5", "demo_c6", "corr_n_tras", "nudo_pesca", "nudo_jala_pesca", "corr_n_se_escapo", "tejer_pellizca_nudo", "corr_t_al_nudo", "corr_t_dedo_medio", "corr_t_junta",
+		"demo_p1", "demo_p2", "demo_p3", "demo_p4", "demo_p5", "demo_p6", "demo_p7", "demo_p8", "demo_p9", "demo_b1", "demo_b2", "demo_b3", "demo_b4", "demo_b5", "demo_b6",
 	]
 	for k in claves:
 		var ruta: String = "res://assets/voz/%s.wav" % k
@@ -1164,13 +1170,11 @@ func _resolver_clave_voz_ovillin(limpio: String) -> String:
 	if t.contains("mira tu pieza 3d"):
 		return "completado"
 	if t.contains("demo 3d"):
-		if t.contains("postura"):
-			return "demo_postura"
-		if t.contains("punto bajo"):
-			return "demo_pb"
 		var numero: int = t.find(")") - 1
 		var parte: String = t.substr(numero, 1) if numero >= 0 else "1"
-		return ("demo_c" if t.contains("cadeneta") else "demo_n") + parte
+		for par in [["postura", "p"], ["punto bajo", "b"], ["cadeneta", "c"], ["nudo", "n"]]:
+			if t.contains("demo 3d - " + par[0]):
+				return "demo_" + par[1] + parte
 	if t.contains("nudo: lana sobre el índice"):
 		return "nudo_indice"
 	if t.contains("nudo: da una vuelta"):
@@ -2535,6 +2539,8 @@ func _aplicar_color_lana(nuevo_color: Color) -> void:
 		material_ovillo.albedo_color = color_ovillo_actual
 	if hilo_xr:
 		hilo_xr.cambiar_color_lana(color_ovillo_actual)
+	if guia_manos:
+		guia_manos.cambiar_color(color_ovillo_actual)
 	MaterialesVisualesXR.actualizar_color_pieza_recompensa(pieza_recompensa, color_ovillo_actual)
 
 
@@ -2618,6 +2624,84 @@ func _alternar_modo_demo() -> void:
 	_actualizar_ui_paso()
 
 
+func _tramo_guia_paso() -> Array:
+	# Qué trozo de qué demostración enseña el paso actual: [lección, inicio, fin]. Vacío si no hace falta.
+	match leccion_activa:
+		LeccionActiva.POSTURA:
+			var parte: int = 8
+			if not fase_ganchillo_postura_ok:
+				parte = paso_agarre
+			elif not prepara_mano_ok:
+				parte = 4
+			elif not enhebrado_menique_ok:
+				parte = 5
+			elif not enhebrado_anular_ok:
+				parte = 6
+			elif not enhebrado_indice_ok:
+				parte = 7
+			return ["postura", float(parte) / 9.0, float(parte + 1) / 9.0]
+		LeccionActiva.NUDO_DESLIZADO:
+			var tramos: Array = [[0.0, 0.05], [0.0, 0.29], [0.28, 0.40], [0.40, 0.515], [0.45, 0.63], [0.55, 0.75], [0.75, 0.88], [0.87, 0.985]]
+			return ["nudo", tramos[paso_actual][0], tramos[paso_actual][1]]
+		LeccionActiva.CADENETA:
+			if paso_cadeneta == PasoCadeneta.ENHEBRAR_DEDOS:
+				if paso_agarre_tejer == 0:
+					return []
+				var parte_c: float = float(mini(paso_agarre_tejer, 3) - 1)
+				return ["cadeneta", parte_c / 6.0, (parte_c + 1.0) / 6.0]
+			return ["cadeneta", 3.0 / 6.0, 4.0 / 6.0] if paso_cadeneta == PasoCadeneta.TOMAR_LAZADA else ["cadeneta", 4.0 / 6.0, 5.0 / 6.0]
+		LeccionActiva.PUNTO_BAJO:
+			if paso_punto_bajo == PasoPuntoBajo.ENHEBRAR_DEDOS:
+				match paso_agarre_tejer:
+					0:
+						return []
+					1, 2:
+						return ["cadeneta", float(paso_agarre_tejer - 1) / 6.0, float(paso_agarre_tejer) / 6.0]
+				return ["punto_bajo", 0.0, 1.0 / 6.0]
+			return ["punto_bajo", float(paso_punto_bajo) / 6.0, float(paso_punto_bajo + 1) / 6.0]
+	return []
+
+
+func _duracion_demo_de(leccion: String) -> float:
+	match leccion:
+		"nudo":
+			return DURACION_CICLO_DEMO_NUDO
+		"cadeneta":
+			return DURACION_CICLO_DEMO_CADENETA
+		"punto_bajo":
+			return DURACION_CICLO_DEMO_PB
+	return DURACION_CICLO_DEMO
+
+
+func _actualizar_ventana_guia(delta: float) -> void:
+	# Ventanita "Así se hace". En lo nuevo se ve desde el principio; en lo ya hecho y en el reto, solo si el paso cuesta.
+	var practicando: bool = not (modo_demo or en_pausa or mostrando_resumen or mostrando_transicion or _leccion_esta_completada())
+	var tramo: Array = _tramo_guia_paso() if practicando else []
+	if tramo.is_empty():
+		clave_guia = ""
+		if guia_manos:
+			guia_manos.ocultar()
+		return
+	var ya_hechos: int = hilo_xr.cantidad_cadenetas if leccion_activa == LeccionActiva.CADENETA else (hilo_xr.cantidad_puntos_bajos if leccion_activa == LeccionActiva.PUNTO_BAJO else 0)
+	var clave: String = "%s_%.3f_%d" % [tramo[0], tramo[1], ya_hechos]
+	if clave != clave_guia:
+		clave_guia = clave
+		tiempo_en_guia = 0.0
+	tiempo_en_guia += delta
+	var espera: float = 12.0 if modo_reto_hilera else (8.0 if ya_hechos >= 1 else 0.0)
+	if tiempo_en_guia < espera:
+		if guia_manos:
+			guia_manos.ocultar()
+		return
+	if guia_manos == null:
+		guia_manos = GuiaManosXR.new()
+		estacion.add_child(guia_manos)
+		guia_manos.preparar(ganchillo, zona_plana_visual)
+		guia_manos.cambiar_color(color_ovillo_actual)
+	var va_bien: bool = agarre_va_bien if (leccion_activa == LeccionActiva.POSTURA and not fase_ganchillo_postura_ok) else (nudo_va_bien and leccion_activa != LeccionActiva.POSTURA)
+	guia_manos.mostrar(clave, tramo[0], Vector2(tramo[1], tramo[2]), _duracion_demo_de(tramo[0]), va_bien, delta)
+
+
 func _obtener_duracion_demo() -> float:
 	match leccion_activa:
 		LeccionActiva.NUDO_DESLIZADO:
@@ -2637,7 +2721,7 @@ func _actualizar_modo_demo(delta: float) -> void:
 		hilo_xr.add_child(demo_manos)
 	if hilo_xr:
 		if leccion_activa == LeccionActiva.POSTURA:
-			hilo_xr.mostrar_demo_postura(fase, ganchillo)
+			demo_manos.postura(fase, hilo_xr, ganchillo)
 		elif leccion_activa == LeccionActiva.PUNTO_BAJO:
 			demo_manos.punto_bajo(fase, hilo_xr, ganchillo)
 		elif leccion_activa == LeccionActiva.CADENETA:
@@ -2908,11 +2992,12 @@ func _corregir_nudo_ya(texto: String, clave: String) -> void:
 	ultimo_texto_hablado = ""
 	ultimo_clip_ovillin = ""
 	_hablar_ovillin(texto)
-	if progreso_xr:
+	if progreso_xr and not clave.is_empty():
 		progreso_xr.registrar_error(_etapa_clave(), clave)
 
 
 func _corregir_si_toca(texto: String, clave: String) -> void:
+	# Con clave vacía avisa sin restar estrellas (por ejemplo, si el visor pierde la mano un momento).
 	# Igual que _corregir_nudo_ya, pero sin repetirse mientras el aviso sigue en pantalla.
 	if alerta_correccion != texto:
 		_corregir_nudo_ya(texto, clave)
@@ -3651,7 +3736,7 @@ func _evaluar_paso_cadeneta(punta_ganchillo: Vector3, delta: float) -> void:
 				_disparar_correccion("sin_ganchillo", "Sujeta el ganchillo mientras pasas la lazada")
 				return
 			if not agarre_firme:
-				_corregir_si_toca("No sueltes el tejido mientras jalas", "suelta_tejido")
+				_corregir_si_toca("No sueltes el tejido mientras jalas", "")
 				return
 			var dist_jalon: float = _medir_jalon_atras(punta_ganchillo, pos_inicio_jalon_cadeneta)
 			var prog_jalon: float = clampf(dist_jalon / DISTANCIA_JALON_CADENETA, 0.0, 1.0)
@@ -3752,7 +3837,7 @@ func _evaluar_paso_punto_bajo(punta_ganchillo: Vector3, delta: float) -> void:
 				_disparar_correccion("sin_ganchillo", "Sujeta el ganchillo mientras sacas el primer lazo")
 				return
 			if not agarre_firme:
-				_corregir_si_toca("No sueltes el tejido mientras jalas", "suelta_tejido")
+				_corregir_si_toca("No sueltes el tejido mientras jalas", "")
 				return
 			var dist_sal: float = _medir_jalon_atras(punta_ganchillo, pos_inicio_jalon_pb)
 			hilo_xr.actualizar_jalon_pb(dist_sal / DISTANCIA_JALON_CADENETA)
@@ -3789,7 +3874,7 @@ func _evaluar_paso_punto_bajo(punta_ganchillo: Vector3, delta: float) -> void:
 			if not gancho_ok:
 				return
 			if not agarre_firme:
-				_corregir_si_toca("No sueltes el tejido mientras jalas", "suelta_tejido")
+				_corregir_si_toca("No sueltes el tejido mientras jalas", "")
 				return
 			var dist_cierre: float = _medir_jalon_atras(punta_ganchillo, pos_inicio_jalon_pb)
 			hilo_xr.actualizar_jalon_pb(dist_cierre / DISTANCIA_JALON_CADENETA)
@@ -4808,7 +4893,8 @@ func _aplicar_mensaje_tablero(texto_base: String) -> void:
 
 	if not mostrando_resumen and not mostrando_transicion:
 		if not hay_alerta:
-			_hablar_ovillin(salida)
+			# Al terminar, Ovillín dice solo la felicitación; los números quedan en la pizarra y en Resumen.
+			_hablar_ovillin(salida.split("\n")[0] if _leccion_esta_completada() else salida)
 		if borde_manos and borde_manos.material_override is StandardMaterial3D:
 			var mat_bm := borde_manos.material_override as StandardMaterial3D
 			if hay_alerta:
@@ -4835,18 +4921,30 @@ func _actualizar_mensaje_general() -> void:
 	if modo_demo:
 		var fase_d: float = fmod(tiempo_demo / _obtener_duracion_demo(), 1.0)
 		if leccion_activa == LeccionActiva.POSTURA:
-			texto = "DEMO 3D - Postura inicial: Mano der. sujeta el ganchillo y mano izq. eleva la hebra\nToca 'Practicar' cuando estés listo"
+			var partes_p: Array[String] = [
+				"Pellizca la parte plana del ganchillo y levántalo",
+				"Apoya el dedo medio debajo",
+				"Gira la muñeca: la punta mira a la izquierda",
+				"Así se sostiene, sin apretar",
+				"Mano izquierda: palma hacia ti e índice arriba",
+				"Pasa la lana desde atrás, entre meñique y anular",
+				"Crúzala por delante de los dedos",
+				"Pásala por detrás del índice",
+				"Dobla tres dedos. Índice y pulgar quedan en L",
+			]
+			var n_p: int = mini(int(fase_d * 9.0), 8)
+			texto = "DEMO 3D - Postura: %d) %s\nToca 'Practicar' cuando estés listo" % [n_p + 1, partes_p[n_p]]
 		elif leccion_activa == LeccionActiva.PUNTO_BAJO:
-			if fase_d < 0.20:
-				texto = "DEMO 3D - Punto Bajo [1/5]: Se mete el ganchillo por el aro celeste de la cadena\nToca 'Practicar' cuando estés listo"
-			elif fase_d < 0.40:
-				texto = "DEMO 3D - Punto Bajo [2/5]: Detrás de la cadena se toma lazada con el gancho\nToca 'Practicar' cuando estés listo"
-			elif fase_d < 0.60:
-				texto = "DEMO 3D - Punto Bajo [3/5]: Se jala por la cadena -> quedan 2 ORIFICIOS en el gancho\nToca 'Practicar' cuando estés listo"
-			elif fase_d < 0.80:
-				texto = "DEMO 3D - Punto Bajo [4/5]: Con los 2 orificios en el gancho, se toma lazada de nuevo\nToca 'Practicar' cuando estés listo"
-			else:
-				texto = "DEMO 3D - Punto Bajo [5/5]: Se pasa la lazada por los 2 orificios que quedan -> ¡Punto listo!\nToca 'Practicar' cuando estés listo"
+			var partes_b: Array[String] = [
+				"Pellizca la cadena, con el índice estirado",
+				"Mete el gancho por el agujero de la cadena",
+				"Lazada: pasa el gancho por debajo de la hebra y súbelo",
+				"Jala por la cadena: quedan 2 lazos en el gancho",
+				"Haz otra lazada",
+				"Jala por los 2 lazos: ¡un punto bajo!",
+			]
+			var n_b: int = mini(int(fase_d * 6.0), 5)
+			texto = "DEMO 3D - Punto Bajo: %d) %s\nToca 'Practicar' cuando estés listo" % [n_b + 1, partes_b[n_b]]
 		elif leccion_activa == LeccionActiva.CADENETA:
 			var partes_c: Array[String] = [
 				"Cierra meñique y anular sobre la hebra",
@@ -4864,7 +4962,7 @@ func _actualizar_mensaje_general() -> void:
 				"Baja el pulgar y sujeta el cruce",
 				"Mete el gancho por dentro del lazo",
 				"Pasa detrás de la hebra brillante y jálala por el lazo",
-				"Sujeta las dos hebras y jala para cerrar el nudo",
+				"Suelta el lazo, pellizca las dos hebras y jala",
 			]
 			var n_n: int = 0
 			for corte in [0.30, 0.40, 0.51, 0.75]:

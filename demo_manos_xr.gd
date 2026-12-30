@@ -8,6 +8,7 @@ const EJE_GANCHO := Vector3(-0.80, 0.20, -0.50)
 const DEDOS: Array[String] = ["indice", "medio", "anular", "menique"]
 
 var huesos: Dictionary = {}
+var con_brazos: bool = true
 
 
 func ocultar() -> void:
@@ -31,10 +32,18 @@ func _hueso(nombre: String, a: Vector3, b: Vector3, radio: float, color: Color) 
 		huesos[nombre] = nuevo
 	var hueso: MeshInstance3D = huesos[nombre]
 	var malla := hueso.mesh as CapsuleMesh
-	malla.radius = radio
-	malla.height = a.distance_to(b) + radio * 2.0
+	var alto: float = a.distance_to(b) + radio * 2.0
+	# Cambiar la cápsula la vuelve a generar: solo se hace si de verdad cambió de tamaño.
+	if absf(malla.radius - radio) > 0.0001 or absf(malla.height - alto) > 0.0005:
+		malla.radius = radio
+		malla.height = alto
 	var y: Vector3 = (b - a).normalized() if a.distance_to(b) > 0.0005 else Vector3.UP
 	var x: Vector3 = y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
+	hueso.visible = true
+	var material := hueso.material_override as StandardMaterial3D
+	if material.albedo_color != color:
+		material.albedo_color = color
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if color.a < 1.0 else BaseMaterial3D.TRANSPARENCY_DISABLED
 	hueso.transform = Transform3D(Basis(x, y, x.cross(y)), (a + b) * 0.5)
 
 
@@ -46,7 +55,14 @@ func _dibujar_mano(lado: String, m: Dictionary, color: Color) -> void:
 	_hueso(lado + "pulgar1", m["muneca"], m["pulgar_base"], 0.0125, color)
 	_hueso(lado + "pulgar2", m["pulgar_base"], m["pulgar_medio"], 0.0100, color)
 	_hueso(lado + "pulgar3", m["pulgar_medio"], m["pulgar_tip"], 0.0085, color)
-	_hueso(lado + "brazo", m["muneca"], m["antebrazo"], 0.0200, color)
+	if con_brazos:
+		_hueso(lado + "brazo", m["muneca"], m["antebrazo"], 0.0200, color)
+
+
+func _quitar_mano(lado: String) -> void:
+	for nombre in huesos:
+		if (nombre as String).begins_with(lado):
+			(huesos[nombre] as MeshInstance3D).visible = false
 
 
 # ---------------------------------------------------------------- posturas
@@ -103,8 +119,9 @@ func _mano_nudo(centro: Vector3, eje: Vector3, pinza: float) -> Dictionary:
 	return m
 
 
-func _mano_derecha(p: Vector3, eje: Vector3) -> Dictionary:
+func _mano_derecha(p: Vector3, eje: Vector3, abierta: float = 0.0, medio: float = 1.0) -> Dictionary:
 	# Agarre de lápiz: pulgar e índice en p, el medio debajo. eje: hacia dónde apunta lo que sostiene.
+	# abierta separa pulgar e índice; medio lleva el dedo medio hasta apoyarlo debajo.
 	var a: Vector3 = eje.normalized()
 	var arriba: Vector3 = (Vector3.UP - a * a.y).normalized()
 	var lado: Vector3 = a.cross(arriba).normalized()
@@ -125,7 +142,40 @@ func _mano_derecha(p: Vector3, eje: Vector3) -> Dictionary:
 		m[d + "_inter"] = p - a * (0.034 + baja * 0.4) - arriba * (0.008 + baja) - lado * 0.008
 		m[d + "_tip"] = p - a * (0.006 + baja * 1.6) - arriba * (0.014 + baja) + lado * 0.002
 		baja += 0.015
+	m["indice_tip"] += arriba * 0.022 * abierta
+	m["pulgar_tip"] += lado * 0.020 * abierta - arriba * 0.010 * abierta
+	m["medio_tip"] += (-arriba * 0.040 - a * 0.022) * (1.0 - medio)
+	m["medio_inter"] += -arriba * 0.014 * (1.0 - medio)
 	return m
+
+
+func _mano_palma(w: Vector3, doblados: float, indice: float) -> Dictionary:
+	# Mano izquierda con la palma hacia quien mira y los dedos hacia arriba. w: muñeca.
+	var m: Dictionary = {}
+	m["muneca"] = w
+	m["antebrazo"] = w + Vector3(-0.020, -0.075, 0.030)
+	m["palma"] = w + Vector3(0.0, 0.050, 0.006)
+	var datos := {"indice": [-0.032, 0.088, 1.0], "medio": [-0.011, 0.092, 1.08], "anular": [0.010, 0.088, 1.0], "menique": [0.030, 0.078, 0.82]}
+	for d in DEDOS:
+		var x: float = datos[d][0]
+		var largo: float = datos[d][2]
+		var dobla: float = 1.0 - indice if d == "indice" else doblados
+		var base: Vector3 = w + Vector3(x, datos[d][1], 0.0)
+		var recto_1: Vector3 = base + Vector3(x * 0.25, 0.040 * largo, 0.0)
+		var recto_2: Vector3 = recto_1 + Vector3(x * 0.20, 0.036 * largo, 0.0)
+		m[d + "_prox"] = base
+		m[d + "_inter"] = recto_1.lerp(base + Vector3(0.0, 0.014, 0.032), dobla)
+		m[d + "_tip"] = recto_2.lerp(base + Vector3(0.0, -0.022, 0.026), dobla)
+	m["pulgar_base"] = w + Vector3(-0.034, 0.026, 0.008)
+	m["pulgar_medio"] = w + Vector3(-0.060, 0.050, 0.012)
+	m["pulgar_tip"] = w + Vector3(-0.080, 0.074, 0.014)
+	return m
+
+
+func _recorrer(puntos: Array[Vector3], u: float) -> Vector3:
+	var f: float = clampf(u, 0.0, 1.0) * float(puntos.size() - 1)
+	var i: int = mini(int(f), puntos.size() - 2)
+	return puntos[i].lerp(puntos[i + 1], smoothstep(0.0, 1.0, f - float(i)))
 
 
 func _poner_ganchillo(ganchillo: Node3D, hilo: Node3D, cuello: Vector3, eje: Vector3, giro: float = 0.0) -> void:
@@ -147,7 +197,7 @@ func cadeneta(fase: float, hilo: Node3D, ganchillo: Node3D) -> void:
 	visible = true
 	var parte: int = mini(int(fase * 6.0), 5)
 	var u: float = fase * 6.0 - float(parte)
-	var cuello := Vector3(0.0, 1.05, -1.46)
+	var cuello := Vector3(0.0, 0.99, -1.46)
 	var eje: Vector3 = EJE_GANCHO.normalized()
 	var nudo: Vector3 = cuello + Vector3(-0.004, -0.026, 0.0)
 	var lejos: Vector3 = nudo + Vector3(-0.075, -0.012, 0.010)
@@ -207,8 +257,94 @@ func cadeneta(fase: float, hilo: Node3D, ganchillo: Node3D) -> void:
 	_dibujar_derecha_en_ganchillo(ganchillo, hilo)
 
 
+func postura(fase: float, hilo: Node3D, ganchillo: Node3D) -> void:
+	# 9 partes: 4 del ganchillo (tomar, dedo medio, punta a la izquierda, mantener) y 5 de la lana.
+	visible = true
+	var parte: int = mini(int(fase * 9.0), 8)
+	var u: float = fase * 9.0 - float(parte)
+	if hilo.estado_hilo != hilo.EstadoHilo.LIBRE or hilo.puntos.size() != hilo.CANTIDAD_PUNTOS or (parte < 4 and hilo.arrastrando):
+		hilo.reiniciar()
+	hilo.punta_visual.visible = false
+
+	if parte < 4:
+		_quitar_mano("i")
+		var frente: Vector3 = Vector3(-0.30, 0.12, -0.94).normalized()
+		var eje: Vector3 = frente
+		var p := Vector3(0.02, 0.98, -1.44)
+		var abierta: float = 0.0
+		var medio: float = 0.0
+		var mano: Vector3 = p
+		if parte == 0:
+			var mesa := Vector3(0.02, 0.865, -1.44)
+			p = mesa.lerp(p, smoothstep(0.60, 0.95, u))
+			mano = p + Vector3(0.030, 0.060, 0.050) * (1.0 - smoothstep(0.0, 0.35, u))
+			abierta = 1.0 - smoothstep(0.38, 0.52, u)
+		elif parte == 1:
+			medio = smoothstep(0.25, 0.60, u)
+		elif parte == 2:
+			medio = 1.0
+			eje = frente.slerp(EJE_GANCHO.normalized(), smoothstep(0.15, 0.70, u))
+			mano = p
+		else:
+			medio = 1.0
+			eje = EJE_GANCHO.normalized()
+			p += Vector3(0.0, sin(u * TAU) * 0.006, 0.0)
+			mano = p
+		_poner_ganchillo(ganchillo, hilo, p + eje * (hilo.Y_CUELLO_GANCHO + 0.020), eje, PI * 0.5)
+		_dibujar_mano("d", _mano_derecha(mano, eje, abierta, medio), COLOR_DER)
+		return
+
+	# El ganchillo descansa en la mesa mientras se aprende la lana.
+	_poner_ganchillo(ganchillo, hilo, Vector3(0.15, 0.835, -1.56), Vector3(-0.35, 0.0, -0.94), PI * 0.5)
+	var w := Vector3(-0.035, 0.905, -1.46)
+	if parte == 4:
+		var m0: Dictionary = _mano_palma(w - Vector3(0.0, 0.080, 0.0) * (1.0 - smoothstep(0.0, 0.40, u)), 0.0, smoothstep(0.40, 0.70, u))
+		_dibujar_mano("i", m0, COLOR_IZQ)
+		_quitar_mano("d")
+		return
+
+	var m: Dictionary = _mano_palma(w, smoothstep(0.15, 0.60, u) if parte == 8 else 0.0, 1.0)
+	var entre := func(a: String, b: String) -> Vector3: return ((m[a + "_tip"] as Vector3) + (m[b + "_tip"] as Vector3)) * 0.5
+	var hueco_1: Vector3 = entre.call("menique", "anular")
+	var hueco_3: Vector3 = entre.call("medio", "indice")
+	var frente_anular: Vector3 = (m["anular_inter"] as Vector3) + Vector3(0.010, 0.0, 0.040)
+	var frente_medio: Vector3 = (m["medio_inter"] as Vector3) + Vector3(-0.004, 0.0, 0.040)
+	var sobre_indice: Vector3 = (m["indice_tip"] as Vector3) + Vector3(-0.022, 0.012, 0.0)
+	var lana: Vector3 = frente_anular
+	match parte:
+		5:
+			lana = _recorrer([hueco_1 + Vector3(0.055, -0.040, -0.030), hueco_1 + Vector3(0.0, 0.016, -0.040), hueco_1 + Vector3(0.0, 0.018, 0.020), frente_anular], u * 1.15)
+		6:
+			lana = frente_anular.lerp(frente_medio, smoothstep(0.10, 0.75, u))
+		7:
+			lana = _recorrer([frente_medio, hueco_3 + Vector3(0.0, 0.016, 0.020), hueco_3 + Vector3(0.0, 0.010, -0.040), sobre_indice + Vector3(0.0, 0.0, -0.030), sobre_indice + Vector3(0.0, 0.010, 0.030)], u * 1.1)
+	var paso_1: bool = parte > 5 or u >= 0.62
+	var paso_2: bool = parte > 6 or (parte == 6 and u >= 0.72)
+	var paso_3: bool = parte > 7 or (parte == 7 and u >= 0.88)
+	if parte < 8:
+		hilo.mover_punta_global(hilo.to_global(lana))
+	else:
+		hilo.arrastrando = false
+	var medio_dedo := func(d: String) -> Vector3: return hilo.to_global((m[d + "_prox"] as Vector3).lerp(m[d + "_inter"], 0.5))
+	hilo.actualizar_guia_enhebrado(
+		paso_1, paso_2, paso_3,
+		medio_dedo.call("menique"), medio_dedo.call("anular"), medio_dedo.call("indice"),
+		hilo.to_global(m["palma"]), medio_dedo.call("medio"), hilo.to_global(m["medio_tip"]), hilo.to_global(m["pulgar_tip"])
+	)
+	hilo.punta_visual.visible = false
+	_dibujar_mano("i", m, COLOR_IZQ)
+	if parte < 8:
+		# La derecha entra de lado y translúcida, para que se vea por dónde pasa la lana entre los dedos.
+		_dibujar_mano("d", _mano_derecha(lana, Vector3(-0.90, -0.30, -0.30)), Color(COLOR_DER, 0.45))
+	else:
+		_quitar_mano("d")
+
+
 func nudo(fase: float, hilo: Node3D, ganchillo: Node3D) -> void:
 	visible = true
+	if fase >= 0.75:
+		_nudo_ajustar((fase - 0.75) / 0.25, hilo, ganchillo)
+		return
 	hilo.mostrar_demo_nudo(fase, ganchillo)
 	_dibujar_mano("i", _mano_nudo(hilo.centro_dedo_local, hilo.eje_dedo_local, smoothstep(0.30, 0.36, fase)), COLOR_IZQ)
 	if fase < 0.38:
@@ -221,9 +357,71 @@ func nudo(fase: float, hilo: Node3D, ganchillo: Node3D) -> void:
 		_dibujar_derecha_en_ganchillo(ganchillo, hilo)
 
 
+func _nudo_ajustar(u: float, hilo: Node3D, ganchillo: Node3D) -> void:
+	# La izquierda suelta el lazo, pellizca las dos hebras debajo del nudo y las jala.
+	var cuello := Vector3(0.020, 1.045, -1.460)
+	_poner_ganchillo(ganchillo, hilo, cuello, EJE_GANCHO, PI * 0.5)
+	var cruce: Vector3 = Vector3(-0.05, 0.98, -1.50)
+	var hebras: Vector3 = cuello + hilo.CAIDA_HEBRAS * 0.72
+	var p: Vector3 = cruce.lerp(hebras, smoothstep(0.12, 0.36, u))
+	p += Vector3(-0.012, -0.060, 0.0) * smoothstep(0.55, 0.88, u)
+	var pinza: float = 1.0 - smoothstep(0.02, 0.12, u) * (1.0 - smoothstep(0.38, 0.48, u))
+	hilo.mostrar_demo_ajuste(p, u < 0.46, smoothstep(0.55, 0.88, u), ganchillo)
+	_dibujar_mano("i", _mano_nudo(p, Vector3(0.80, -0.10, -0.55).normalized(), pinza), COLOR_IZQ)
+	_dibujar_derecha_en_ganchillo(ganchillo, hilo)
+
+
 func punto_bajo(fase: float, hilo: Node3D, ganchillo: Node3D) -> void:
+	# 6 partes: agarre, meter, lazada, sacar (2 lazos), otra lazada y pasar por los 2 lazos.
 	visible = true
-	hilo.mostrar_demo_punto_bajo(fase, ganchillo)
-	var p: Vector3 = hilo.to_local(hilo.obtener_base_tejido_global())
-	_dibujar_mano("i", _mano_tejer(p, 1.0, 1.0, 1.0), COLOR_IZQ)
+	var parte: int = mini(int(fase * 6.0), 5)
+	var u: float = fase * 6.0 - float(parte)
+	var reposo: Vector3 = EJE_GANCHO.normalized()
+	var arriba: Vector3 = Vector3(-0.42, 0.80, -0.42).normalized()
+	var p := Vector3(-0.045, 0.945, -1.46)
+	var agujero: Vector3 = p + Vector3(hilo.SEPARACION_PELLIZCO_PB, 0.0, 0.0)
+	var fuera: Vector3 = agujero + Vector3(0.022, 0.052, 0.010)       # cuello del ganchillo en reposo, sobre la cadena
+	var dentro: Vector3 = agujero + reposo * 0.004
+	var entrada: Vector3 = agujero - reposo * 0.050
+	var cuello: Vector3 = fuera
+	var eje: Vector3 = reposo
+	var pinza: float = 1.0
+	var estado := {"hechos": 0, "lazos": 1, "dentro": false, "lazada": false, "vuelta": 0.0, "jalon": 0.0}
+	match parte:
+		0:
+			pinza = smoothstep(0.35, 0.65, u)
+		1:
+			cuello = _recorrer([fuera, entrada, dentro], minf(u * 1.25, 1.0))
+			estado["dentro"] = u >= 0.70
+		2:
+			estado["dentro"] = true
+			eje = reposo.slerp(arriba, smoothstep(0.25, 0.75, u))
+			cuello = agujero + eje * 0.004
+			estado["vuelta"] = smoothstep(0.25, 0.75, u)
+			estado["lazada"] = u >= 0.78
+		3:
+			var sale: float = smoothstep(0.30, 0.80, u)
+			eje = arriba.slerp(reposo, smoothstep(0.0, 0.30, u))
+			cuello = (agujero + eje * 0.004) if u < 0.30 else _recorrer([dentro, entrada, fuera], sale)
+			estado["dentro"] = u < 0.60
+			estado["lazada"] = u < 0.60
+			estado["jalon"] = sale if u < 0.60 else 0.0
+			estado["lazos"] = 1 if u < 0.60 else 2
+		4:
+			estado["lazos"] = 2
+			eje = reposo.slerp(arriba, smoothstep(0.25, 0.75, u))
+			estado["vuelta"] = smoothstep(0.25, 0.75, u)
+			estado["lazada"] = u >= 0.78
+		5:
+			eje = arriba.slerp(reposo, smoothstep(0.0, 0.30, u))
+			cuello = fuera - reposo * 0.045 * smoothstep(0.30, 0.65, u) * (1.0 - smoothstep(0.80, 1.0, u))
+			var listo: bool = u >= 0.68
+			estado["lazos"] = 1 if listo else 2
+			estado["lazada"] = not listo
+			estado["jalon"] = 0.0 if listo else smoothstep(0.30, 0.65, u)
+			estado["hechos"] = 1 if listo else 0
+	_poner_ganchillo(ganchillo, hilo, cuello, eje, PI * 0.5)
+	var m: Dictionary = _mano_tejer(p, 1.0, 1.0, pinza)
+	hilo.mostrar_demo_punto_bajo(estado, ganchillo, _punto_puno(m), _lana_en_indice(m), p)
+	_dibujar_mano("i", m, COLOR_IZQ)
 	_dibujar_derecha_en_ganchillo(ganchillo, hilo)

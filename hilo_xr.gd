@@ -942,28 +942,6 @@ func obtener_segmento_hebra_cadeneta_global() -> Array[Vector3]:
 	return [p_hebra, p_gancho]
 
 
-func mostrar_demo_postura(fase: float, nodo_ganchillo: Node3D) -> void:
-	if nodo_ganchillo == null:
-		return
-
-	ganchillo_objetivo = nodo_ganchillo
-	tramos_extra.clear()
-	var ancla: Vector3 = _calcular_ancla_ovillo()
-	var elevacion: float = 0.84 + smoothstep(0.0, 1.0, minf(fase * 1.5, 1.0)) * 0.14
-	var pos_punta := Vector3(-0.08, elevacion, -1.52)
-	var medio: Vector3 = ancla.lerp(pos_punta, 0.5) - Vector3(0.0, 0.02, 0.0)
-	puntos = [ancla, medio, pos_punta]
-
-	var pos_gancho := Vector3(0.14, 0.85 + sin(minf(fase, 0.5) * PI) * 0.11, -1.52)
-	nodo_ganchillo.global_transform = Transform3D(
-		Basis.from_euler(Vector3(-0.85, 0.45, -0.15)),
-		get_parent().to_global(pos_gancho)
-	)
-	if punta_visual:
-		punta_visual.visible = true
-	_actualizar_malla()
-
-
 func mostrar_demo_nudo(fase: float, nodo_ganchillo: Node3D) -> void:
 	# Usa los mismos dibujos que la práctica: vuelta en la yema, lazo colgando, hebra que sale y nudo que se ajusta.
 	if nodo_ganchillo == null:
@@ -976,7 +954,7 @@ func mostrar_demo_nudo(fase: float, nodo_ganchillo: Node3D) -> void:
 
 	normal_lazo_local = Vector3(0.7071, 0.0, 0.7071)
 	eje_dedo_local = Vector3(0.80, -0.10, -0.55).normalized()
-	centro_dedo_local = Vector3(-0.05, 1.02, -1.50)
+	centro_dedo_local = Vector3(-0.05, 0.98, -1.50)
 	cruce_nudo_local = centro_dedo_local
 	centro_lazo_local = cruce_nudo_local + _direccion_lazo() * RADIO_LAZO_NUDO
 	mezcla_colgar = 1.0
@@ -989,7 +967,6 @@ func mostrar_demo_nudo(fase: float, nodo_ganchillo: Node3D) -> void:
 	var espera: Vector3 = centro_lazo_local + normal_lazo_local * 0.11 + Vector3(0.0, 0.01, 0.0)
 	var dentro: Vector3 = centro_lazo_local - normal_lazo_local * 0.034
 	var afuera: Vector3 = centro_lazo_local + normal_lazo_local * 0.060
-	var arriba: Vector3 = cruce_nudo_local + Vector3(0.05, 0.10, 0.02)
 	var punta: Vector3 = espera
 
 	if fase < 0.30:
@@ -1010,13 +987,10 @@ func mostrar_demo_nudo(fase: float, nodo_ganchillo: Node3D) -> void:
 		var t: float = smoothstep(0.60, 0.73, fase)
 		punta = dentro.lerp(afuera, t)
 		progreso_salida_nudo = t
-	else:
-		punta = afuera.lerp(arriba, smoothstep(0.75, 0.92, fase))
-	nodo_ganchillo.global_transform = Transform3D(gancho, to_global(punta - gancho.y * Y_PUNTA_GANCHO))
+	nodo_ganchillo.global_transform = global_transform * Transform3D(gancho, punta - gancho.y * Y_PUNTA_GANCHO)
 
 	if fase >= 0.60:
-		estado_hilo = EstadoHilo.ENGANCHADO if fase < 0.75 else EstadoHilo.AJUSTANDO
-		factor_ajuste = smoothstep(0.78, 0.94, fase)
+		estado_hilo = EstadoHilo.ENGANCHADO
 		_reconstruir_segunda_mitad_ganchillo()
 		estado_hilo = EstadoHilo.LIBRE
 	_actualizar_malla()
@@ -1288,81 +1262,37 @@ func completar_punto_bajo() -> void:
 	_actualizar_malla()
 
 
-func mostrar_demo_punto_bajo(fase: float, nodo_ganchillo: Node3D) -> void:
-	if nodo_ganchillo == null:
-		return
-
-	ganchillo_objetivo = nodo_ganchillo
-	estado_hilo = EstadoHilo.PUNTO_BAJO
-	soltar_agarre_tejer()
-	usando_tension_manual = true
-	punto_tension_local = Vector3(-0.066, 1.006, -1.502)
-	cantidad_puntos_bajos = 1 if fase >= 0.92 else 0
-
-	var eslabon_demo: Vector3 = _obtener_centros_eslabones_pb()[1]
-	var pos_reposo := eslabon_demo + Vector3(0.055, 0.035, 0.075)
-	var pos_dentro := eslabon_demo + Vector3(0.0, 0.004, -0.035)
-	var pos_cabeza: Vector3 = pos_reposo
-
-	if fase < 0.20:
-		# Paso 1/5: Se mete por la cadena.
-		var t1: float = smoothstep(0.0, 1.0, fase / 0.20)
-		pos_cabeza = pos_reposo.lerp(pos_dentro, t1)
-		lazos_en_ganchillo = 1
-		lazada_en_ganchillo = false
-		gancho_en_eslabon_pb = (t1 > 0.60)
-		progreso_jalon_pb = 0.0
-	elif fase < 0.40:
-		# Paso 2/5: Se toma lazada detrás de la cadena.
-		var t2: float = (fase - 0.20) / 0.20
-		var ang_p: float = t2 * TAU * 0.75
-		pos_cabeza = pos_dentro + Vector3(cos(ang_p) * 0.018, sin(ang_p) * 0.018, 0.0)
-		lazos_en_ganchillo = 1
-		lazada_en_ganchillo = (t2 > 0.35)
-		gancho_en_eslabon_pb = true
-		progreso_jalon_pb = 0.0
-	elif fase < 0.60:
-		# Paso 3/5: Se jala por la cadena -> quedan 2 orificios en el gancho.
-		var t3: float = (fase - 0.40) / 0.20
-		if t3 < 0.70:
-			var t_sal: float = smoothstep(0.0, 1.0, t3 / 0.70)
-			pos_cabeza = pos_dentro.lerp(pos_reposo, t_sal)
-			lazos_en_ganchillo = 1
-			lazada_en_ganchillo = true
-			gancho_en_eslabon_pb = true
-			progreso_jalon_pb = t_sal
-		else:
-			pos_cabeza = pos_reposo
-			lazos_en_ganchillo = 2
-			lazada_en_ganchillo = false
-			gancho_en_eslabon_pb = false
-			progreso_jalon_pb = 0.0
-	elif fase < 0.80:
-		# Paso 4/5: Con los 2 orificios en el gancho, se toma lazada de nuevo.
-		var t4: float = (fase - 0.60) / 0.20
-		var ang: float = t4 * TAU * 0.85
-		pos_cabeza = pos_reposo + Vector3(-0.025 + cos(ang) * 0.030, sin(ang) * 0.030, 0.0)
-		lazos_en_ganchillo = 2
-		lazada_en_ganchillo = (t4 > 0.40)
-		gancho_en_eslabon_pb = false
-		progreso_jalon_pb = 0.0
-	else:
-		# Paso 5/5: Se pasa la lazada por los 2 orificios que quedan -> nace el Punto Bajo.
-		var t5: float = (fase - 0.80) / 0.20
-		var t_cierre: float = smoothstep(0.0, 1.0, minf(t5 / 0.65, 1.0))
-		pos_cabeza = pos_reposo + Vector3(0.025 * t_cierre, -0.008 * t_cierre, 0.085 * t_cierre)
-		lazos_en_ganchillo = 1 if fase >= 0.92 else 2
-		lazada_en_ganchillo = (fase < 0.92)
-		gancho_en_eslabon_pb = false
-		progreso_jalon_pb = t_cierre
-
-	# Inclinación lateral para ver de perfil el ganchillo y distinguir claramente 1 o 2 orificios.
-	var orient := Basis.from_euler(Vector3(-0.72, 0.68, -0.12))
-	nodo_ganchillo.global_transform = Transform3D(orient, get_parent().to_global(pos_cabeza - orient.y * Y_PUNTA_GANCHO))
-	if punta_visual:
-		punta_visual.visible = true
-
+func mostrar_demo_punto_bajo(estado: Dictionary, nodo_ganchillo: Node3D, puno: Vector3, indice: Vector3, pellizco: Vector3) -> void:
+	# Mismo dibujo que en la práctica; demo_manos_xr decide en qué momento del punto va.
+	if ganchillo_objetivo != nodo_ganchillo or estado_hilo != EstadoHilo.PUNTO_BAJO:
+		ganchillo_objetivo = nodo_ganchillo
+		estado_hilo = EstadoHilo.PUNTO_BAJO
+	usando_tension_manual = false
+	total_puntos_bajos_objetivo = 2
+	cantidad_puntos_bajos = estado["hechos"]
+	lazos_en_ganchillo = estado["lazos"]
+	gancho_en_eslabon_pb = estado["dentro"]
+	lazada_en_ganchillo = estado["lazada"]
+	progreso_lazada_pb = estado["vuelta"]
+	progreso_jalon_pb = estado["jalon"]
+	fase_agarre_tejer = 3
+	tiene_dedos_izq = true
+	puno_izq_local = puno
+	pos_indice_izq_local = indice
+	pellizco_izq_local = pellizco
+	eslabon_visible_pb = 1.0
 	_reconstruir_punto_bajo()
+	_actualizar_malla()
+
+
+func mostrar_demo_ajuste(cruce: Vector3, sueltas: bool, ajuste: float, nodo_ganchillo: Node3D) -> void:
+	ganchillo_objetivo = nodo_ganchillo
+	cruce_nudo_local = cruce
+	hebras_sueltas = sueltas
+	factor_ajuste = ajuste
+	estado_hilo = EstadoHilo.AJUSTANDO
+	_reconstruir_segunda_mitad_ganchillo()
+	estado_hilo = EstadoHilo.LIBRE
 	_actualizar_malla()
 
 
