@@ -33,6 +33,7 @@ const RADIO_VUELTA_DEDO: float = 0.0115    # lana pegada a la yema del índice
 const RADIO_LAZO_NUDO: float = 0.019
 const DIST_HEBRA_TRAS_LAZO: float = 0.020  # la hebra del ovillo pasa justo detrás del lazo
 const PUNTOS_LAZO: int = 24
+const CAIDA_HEBRAS := Vector3(-0.015, -0.095, 0.0)
 
 var estado_hilo: EstadoHilo = EstadoHilo.LIBRE
 var puntos: Array[Vector3] = []
@@ -62,6 +63,9 @@ var centro_lazo_local: Vector3 = Vector3.ZERO
 var cruce_nudo_local: Vector3 = Vector3.ZERO
 var normal_lazo_local: Vector3 = Vector3(0.7, 0.0, 0.7)
 var mezcla_colgar: float = 1.0
+var abrazo_hebra: float = 0.0           # 0: la hebra cuelga suelta; 1: está dentro de la boca del ganchillo
+var garganta_local: Vector3 = Vector3.ZERO
+var hebras_sueltas: bool = false        # las dos hebras cuelgan del nudo, nadie las sujeta
 var lazo_inicial: Array[Vector3] = []
 var centro_dedo_local: Vector3 = Vector3.ZERO
 var eje_dedo_local: Vector3 = Vector3.FORWARD
@@ -235,6 +239,8 @@ func reiniciar() -> void:
 	lazo_puntos.clear()
 	lazo_inicial.clear()
 	mezcla_colgar = 1.0
+	abrazo_hebra = 0.0
+	hebras_sueltas = false
 	progreso_trazo_lazo = 0.0
 	progreso_salida_nudo = 0.0
 	factor_ajuste = 0.0
@@ -464,13 +470,30 @@ func _reconstruir_lazo_colgante() -> void:
 	# Hebra del ovillo: baja por detrás del hueco del lazo. Es la que hay que atrapar.
 	var detras: Vector3 = -normal_lazo_local * DIST_HEBRA_TRAS_LAZO
 	var bajo: Vector3 = _centro_hebra_tras_lazo() + Vector3(0.0, -0.040, 0.0)
+	# Al girar el ganchillo, la hebra se dobla y se mete en su boca.
+	var medio: Vector3 = _centro_hebra_tras_lazo().lerp(garganta_local, abrazo_hebra)
 	tramos_hebra_activa = [[
 		lazo_puntos[0],
 		cruce_nudo_local + detras * 0.7 + Vector3(0.0, 0.002, 0.0),
-		_centro_hebra_tras_lazo(),
+		medio + Vector3(0.0, 0.004, 0.0),
+		medio - Vector3(0.0, 0.004, 0.0),
 		bajo,
 	]]
 	puntos = _camino_al_ovillo(bajo)
+
+
+func poner_abrazo_hebra(cantidad: float, garganta_mundo: Vector3, delta: float) -> void:
+	garganta_local = to_local(garganta_mundo)
+	abrazo_hebra = move_toward(abrazo_hebra, clampf(cantidad, 0.0, 1.0), delta * 6.0)
+
+
+func distancia_a_las_dos_hebras(pos_mundo: Vector3) -> float:
+	# Qué tan cerca está un pellizco de las dos hebras que cuelgan debajo del nudo.
+	if ganchillo_objetivo == null:
+		return 999.0
+	var cuello: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, Y_CUELLO_GANCHO, 0.0)))
+	var pos: Vector3 = to_local(pos_mundo)
+	return pos.distance_to(Geometry3D.get_closest_point_to_segment(pos, cuello + CAIDA_HEBRAS * 0.35, cuello + CAIDA_HEBRAS * 1.35))
 
 
 func profundidad_en_lazo(pos_mundo: Vector3) -> float:
@@ -797,8 +820,8 @@ func _reconstruir_segunda_mitad_ganchillo() -> void:
 	tramos_hebra_activa.clear()
 	tramos_extra.clear()
 	var hacia: Vector3 = cruce_nudo_local - cuello
-	if estado_hilo == EstadoHilo.AJUSTADO or hacia.length() < 0.02:
-		hacia = Vector3(-0.02, -0.075, 0.0)
+	if estado_hilo == EstadoHilo.AJUSTADO or hebras_sueltas or hacia.length() < 0.02:
+		hacia = CAIDA_HEBRAS
 	var abajo: Vector3 = hacia.normalized()
 	var radio: float = lerpf(0.017, 0.0075, factor_ajuste)
 	var nudo: Vector3 = cuello + abajo * lerpf(0.034, 0.012, factor_ajuste)
@@ -821,9 +844,16 @@ func _reconstruir_segunda_mitad_ganchillo() -> void:
 		var t: float = float(i) / 20.0
 		bolita.append(nudo + (u * cos(t * TAU * 2.0) + v * sin(t * TAU * 2.0)) * lerpf(0.0060, 0.0036, factor_ajuste) + abajo * (t - 0.5) * 0.008)
 	tramos_extra.append(bolita)
-	tramos_extra.append([nudo + v * 0.002, fin + v * 0.002, fin + v * 0.006 + Vector3(0.010, -0.050, 0.0)])
-	puntos = _camino_al_ovillo(fin - v * 0.002)
-	puntos.append(nudo - v * 0.002)
+	var par: Array = [
+		[nudo + v * 0.003, fin + v * 0.003, fin + v * 0.006 + Vector3(0.010, -0.050, 0.0)],
+		[nudo - v * 0.003, fin - v * 0.003],
+	]
+	puntos = _camino_al_ovillo(fin - v * 0.003)
+	# Mientras se ajusta, las dos hebras se ven claras: son las que hay que tomar y jalar.
+	if estado_hilo == EstadoHilo.AJUSTANDO:
+		tramos_hebra_activa = par
+	else:
+		tramos_extra.append_array(par)
 
 
 func iniciar_modo_cadeneta(nodo_ganchillo: Node3D) -> void:
@@ -937,9 +967,15 @@ func mostrar_demo_nudo(fase: float, nodo_ganchillo: Node3D) -> void:
 	cruce_nudo_local = centro_dedo_local
 	centro_lazo_local = cruce_nudo_local + _direccion_lazo() * RADIO_LAZO_NUDO
 	mezcla_colgar = 1.0
+	abrazo_hebra = 0.0
+	hebras_sueltas = false
 	var gancho := Basis.looking_at(Vector3(-0.80, 0.0, -0.60), Vector3.UP) * Basis(Vector3.RIGHT, -PI * 0.5)
+	# El ganchillo gira para atrapar la hebra antes de salir.
+	var giro_demo: float = smoothstep(0.52, 0.60, fase)
+	gancho = gancho * Basis(Vector3.UP, giro_demo * 1.3)
+	hebras_sueltas = false
 	var espera: Vector3 = centro_lazo_local + normal_lazo_local * 0.11 + Vector3(0.0, 0.01, 0.0)
-	var dentro: Vector3 = centro_lazo_local - normal_lazo_local * 0.026
+	var dentro: Vector3 = centro_lazo_local - normal_lazo_local * 0.034
 	var afuera: Vector3 = centro_lazo_local + normal_lazo_local * 0.060
 	var arriba: Vector3 = cruce_nudo_local + Vector3(0.05, 0.10, 0.02)
 	var punta: Vector3 = espera
@@ -954,8 +990,10 @@ func mostrar_demo_nudo(fase: float, nodo_ganchillo: Node3D) -> void:
 			angulo_dedo_acumulado = ANGULO_VUELTA_NUDO
 			lazo_inicial = _vuelta_en_dedo(centro_dedo_local + Vector3(0.05, 0.0, 0.0))
 			mezcla_colgar = clampf((fase - 0.30) / 0.08, 0.0, 1.0)
+		punta = espera.lerp(dentro, smoothstep(0.40, 0.51, fase))
+		abrazo_hebra = giro_demo
+		garganta_local = punta - gancho.y * 0.010
 		_reconstruir_lazo_colgante()
-		punta = espera.lerp(dentro, smoothstep(0.40, 0.56, fase))
 	elif fase < 0.75:
 		var t: float = smoothstep(0.60, 0.73, fase)
 		punta = dentro.lerp(afuera, t)

@@ -24,6 +24,7 @@ enum PasoLeccion {
 	METER_GANCHILLO,
 	ENGANCHAR_HEBRA,
 	SACAR_LAZADA,
+	TOMAR_HEBRAS,
 	AJUSTAR_NUDO,
 	COMPLETADO,
 }
@@ -73,15 +74,22 @@ const TIEMPO_GRACIA_MANO_VISIBLE: float = 0.65
 const COOLDOWN_SOLTAR: float = 0.45
 
 const ANCHO_BARRA_PROGRESO: float = 0.78
-const RECORRIDO_TIRON_AJUSTE: float = 0.045
-# Nudo deslizado: segundos que hay que mantener bien hecho cada uno de los 7 pasos.
-const TIEMPOS_PASO_NUDO: Array[float] = [0.6, 0.4, 0.9, 0.7, 0.7, 0.4, 0.5]
+const RECORRIDO_TIRON_AJUSTE: float = 0.060
+# Nudo deslizado: segundos que hay que mantener bien hecho cada uno de los 8 pasos.
+const TIEMPOS_PASO_NUDO: Array[float] = [0.6, 0.4, 0.9, 0.5, 0.2, 0.4, 0.5, 0.5]
 const DIST_LANA_SOBRE_INDICE: float = 0.050
 const DIST_PULGAR_CRUCE: float = 0.034
 const DIST_PULGAR_SUELTA_CRUCE: float = 0.062
 const TOLERANCIA_DENTRO_LAZO: float = 0.031
 const TOLERANCIA_HEBRA: float = 0.017
-const DIST_SACAR_HEBRA: float = 0.040
+const DIST_SACAR_HEBRA: float = 0.050
+# Atrapar la hebra: pasar la punta, girar el ganchillo y jalar. Si se jala sin girar, la hebra se escapa.
+const PASADA_TRAS_HEBRA: float = 0.028
+const GIRO_ATRAPAR: float = 0.52            # unos 30 grados
+const JALON_ATRAPAR: float = 0.010
+const DIST_TOMAR_HEBRAS: float = 0.032
+const SEPARACION_DEDOS_ABIERTOS: float = 0.042
+const ESPERA_AYUDA_PUNTOS: float = 9.0      # los puntos de ayuda solo salen si el paso cuesta
 const TOTAL_ESLABONES_CADENETA: int = 3
 const TOTAL_PUNTOS_BAJOS: int = 2
 const RETO_ESLABONES_CADENETA: int = 8
@@ -280,6 +288,14 @@ var nudo_va_bien: bool = false
 var cruce_sujeto: bool = false
 var salio_por_dentro: bool = false
 var punta_nudo_previa: Vector3 = Vector3.ZERO
+var fase_hebra: int = 0                     # 0: pasar la punta, 1: girar, 2: jalar, 3: atrapada
+var fase_hebra_texto: int = 0
+var giro_inicial_gancho: float = 0.0
+var giro_gancho: float = 0.0
+var fondo_gancho: float = 0.0
+var izq_se_abrio: bool = false
+var hebras_tomadas: bool = false
+var ajuste_guardado: float = 0.0
 var puntos_guia_nudo: Array[MeshInstance3D] = []
 var tiempo_confirmacion_paso: float = 0.0
 var tiempo_enhebrado_dedo: float = 0.0
@@ -1115,8 +1131,8 @@ func _cargar_voces_ovillin() -> void:
 		"bienvenida", "postura_ganchillo", "postura_gancho_medio", "postura_gancho_punta", "postura_gancho_manten", "postura_gancho_retoma", "corr_parte_plana", "corr_junta_plana", "corr_levanta_gancho", "corr_dedo_medio", "corr_punta_izquierda", "postura_prepara", "postura_menique", "postura_anular", "postura_anillo", "postura_tensar", "postura_mantener", "postura_sosten",
 		"corr_gira_palma", "corr_levanta_indice", "corr_detras_indice", "corr_baja_dedos", "corr_abre_pulgar", "corr_desde_atras",
 		"enhebra_cadena", "toma_ganchillo",
-		"nudo_indice", "nudo_vuelta", "nudo_cruce", "nudo_meter_lazo", "nudo_atrapar", "nudo_sacar_hebra", "nudo_ajusta",
-		"corr_n_yema", "corr_n_retoma", "corr_n_sigue", "corr_n_junta", "corr_n_dentro", "corr_n_hebra", "corr_n_saca_dentro", "corr_n_hacia_ti", "corr_n_separa", "corr_n_no_sueltes",
+		"nudo_indice", "nudo_vuelta", "nudo_cruce", "nudo_meter_lazo", "nudo_pasa_punta", "nudo_sacar_hebra", "nudo_cierra",
+		"corr_n_yema", "corr_n_retoma", "corr_n_sigue", "corr_n_junta", "corr_n_dentro", "corr_n_pasa", "corr_n_saca_dentro", "corr_n_hacia_ti", "corr_n_escapo", "corr_n_gira", "corr_n_jala_gancho", "corr_n_abre", "corr_n_pellizca", "corr_n_jala_hebras", "nudo_gira", "nudo_jala_hebra", "nudo_toma_hebras", "corr_n_no_sueltes",
 		"cadeneta_lazada", "cadeneta_pasar",
 		"pb_entrar", "pb_lazada1", "pb_sacar1", "pb_lazada2", "pb_cerrar",
 		"recompensa", "completado", "repite_pasos",
@@ -1156,11 +1172,17 @@ func _resolver_clave_voz_ovillin(limpio: String) -> String:
 	if t.contains("nudo: mete el ganchillo"):
 		return "nudo_meter_lazo"
 	if t.contains("nudo: atrapa la hebra"):
-		return "nudo_atrapar"
+		return "nudo_pasa_punta"
+	if t.contains("nudo: gira el ganchillo"):
+		return "nudo_gira"
+	if t.contains("nudo: jala la hebra"):
+		return "nudo_jala_hebra"
+	if t.contains("nudo: toma las dos hebras"):
+		return "nudo_toma_hebras"
 	if t.contains("nudo: saca la hebra"):
 		return "nudo_sacar_hebra"
 	if t.contains("nudo: ajusta el nudo"):
-		return "nudo_ajusta"
+		return "nudo_cierra"
 	if t.contains("acerca la lana a la yema"):
 		return "corr_n_yema"
 	if t.contains("vuelve a tomar la punta de la lana"):
@@ -1171,14 +1193,24 @@ func _resolver_clave_voz_ovillin(limpio: String) -> String:
 		return "corr_n_junta"
 	if t.contains("pasa la punta por dentro del lazo"):
 		return "corr_n_dentro"
-	if t.contains("toca la hebra clara con la punta"):
-		return "corr_n_hebra"
+	if t.contains("se escapó la hebra"):
+		return "corr_n_escapo"
+	if t.contains("gira el ganchillo para abrazar"):
+		return "corr_n_gira"
+	if t.contains("ahora jala el ganchillo"):
+		return "corr_n_jala_gancho"
+	if t.contains("abre los dedos y suelta el lazo"):
+		return "corr_n_abre"
+	if t.contains("pellizca las dos hebras debajo"):
+		return "corr_n_pellizca"
+	if t.contains("jala las dos hebras hacia abajo"):
+		return "corr_n_jala_hebras"
+	if t.contains("pasa la punta más allá de la hebra"):
+		return "corr_n_pasa"
 	if t.contains("sácala por dentro del lazo"):
 		return "corr_n_saca_dentro"
 	if t.contains("trae el ganchillo hacia ti"):
 		return "corr_n_hacia_ti"
-	if t.contains("separa las manos para ajustar"):
-		return "corr_n_separa"
 	if t.contains("no sueltes el cruce"):
 		return "corr_n_no_sueltes"
 	if t.contains("sujeta la lana con tres dedos"):
@@ -2607,7 +2639,7 @@ func _evaluar_paso_leccion(delta: float) -> void:
 
 
 func _evaluar_paso_nudo(punta_ganchillo: Vector3, delta: float) -> void:
-	# 7 pasos, como con lana real. Un paso logrado no se pierde: si algo se suelta, se sigue donde iba.
+	# 8 pasos, como con lana real. Un paso logrado no se pierde: si algo se suelta, se sigue donde iba.
 	if paso_actual == PasoLeccion.COMPLETADO:
 		if tiempo_transicion_cadeneta > 0.0:
 			tiempo_transicion_cadeneta -= delta
@@ -2620,7 +2652,7 @@ func _evaluar_paso_nudo(punta_ganchillo: Vector3, delta: float) -> void:
 	tiempo_en_paso_nudo += delta
 	_actualizar_cruce_sujeto()
 	if paso_actual > PasoLeccion.SUJETAR_CRUCE:
-		if mano_izq["disponible"] and cruce_sujeto:
+		if mano_izq["disponible"] and cruce_sujeto and not hilo_xr.hebras_sueltas:
 			hilo_xr.actualizar_cruce_nudo(_punto_cruce_izq(), delta)
 		_devolver_ganchillo_a_mesa(delta)
 
@@ -2648,18 +2680,20 @@ func _evaluar_paso_nudo(punta_ganchillo: Vector3, delta: float) -> void:
 			aviso = "Junta pulgar e índice sobre el cruce"
 
 		PasoLeccion.METER_GANCHILLO:
-			cumple = con_gancho and cruce_sujeto and _ganchillo_dentro_del_lazo(punta_ganchillo, 0.006)
+			cumple = con_gancho and cruce_sujeto and _ganchillo_dentro_del_lazo(punta_ganchillo, 0.012)
 			if con_gancho:
 				aviso = "Pasa la punta por dentro del lazo"
 
 		PasoLeccion.ENGANCHAR_HEBRA:
-			cumple = (
-				con_gancho and cruce_sujeto
-				and _ganchillo_dentro_del_lazo(punta_ganchillo, 0.016)
-				and hilo_xr.distancia_a_hebra_trabajo(ganchillo.to_global(Vector3(0.0, 0.046, 0.0)), punta_ganchillo) <= TOLERANCIA_HEBRA
-			)
-			if con_gancho:
-				aviso = "Toca la hebra clara con la punta"
+			if con_gancho and cruce_sujeto:
+				_evaluar_atrapar_hebra(punta_ganchillo, delta)
+				aviso = [
+					"Pasa la punta más allá de la hebra clara",
+					"Gira el ganchillo para abrazar la hebra",
+					"Ahora jala el ganchillo hacia ti",
+					"",
+				][fase_hebra]
+			cumple = fase_hebra == 3
 
 		PasoLeccion.SACAR_LAZADA:
 			if con_gancho and cruce_sujeto:
@@ -2672,24 +2706,34 @@ func _evaluar_paso_nudo(punta_ganchillo: Vector3, delta: float) -> void:
 				else:
 					aviso = "Trae el ganchillo hacia ti"
 
+		PasoLeccion.TOMAR_HEBRAS:
+			if mano_izq["disponible"]:
+				var pulgar: Vector3 = mano_izq["punta_pulgar"]
+				var abertura: float = pulgar.distance_to(_punto_en_indice_izq(pulgar))
+				if abertura >= SEPARACION_DEDOS_ABIERTOS:
+					# Suelta el cruce: las dos hebras quedan colgando del ganchillo.
+					izq_se_abrio = true
+					hilo_xr.hebras_sueltas = true
+				var cerca: bool = hilo_xr.distancia_a_las_dos_hebras(_punto_cruce_izq()) <= DIST_TOMAR_HEBRAS
+				cumple = con_gancho and izq_se_abrio and cerca and abertura <= DIST_PULGAR_CRUCE
+				if not izq_se_abrio:
+					aviso = "Abre los dedos y suelta el lazo"
+				else:
+					aviso = "Pellizca las dos hebras debajo del nudo"
+
 		PasoLeccion.AJUSTAR_NUDO:
-			if con_gancho and cruce_sujeto:
-				var separacion: float = ganchillo.to_global(Vector3(0.0, 0.042, 0.0)).distance_to(_punto_cruce_izq())
-				dist_tiron_base = separacion if dist_tiron_base < 0.0 else minf(dist_tiron_base, separacion)
-				# Se queda en 95 % hasta confirmar: el último tramo cierra el nudo.
-				hilo_xr.actualizar_progreso_ajuste(minf((separacion - dist_tiron_base) / RECORRIDO_TIRON_AJUSTE, 0.95))
-				aviso = "Separa las manos para ajustar"
-			else:
-				dist_tiron_base = -1.0
+			aviso = _evaluar_jalar_hebras(con_gancho)
 			cumple = hilo_xr.factor_ajuste >= 0.94
 
-	if paso_actual > PasoLeccion.SUJETAR_CRUCE and mano_izq["disponible"] and not cruce_sujeto and not cumple:
+	if paso_actual > PasoLeccion.SUJETAR_CRUCE and paso_actual < PasoLeccion.TOMAR_HEBRAS and mano_izq["disponible"] and not cruce_sujeto and not cumple:
 		aviso = "No sueltes el cruce"
 
 	nudo_va_bien = cumple
 	var voz_libre: bool = reproductor_voz_ovillin == null or not reproductor_voz_ovillin.playing
 	# Los mensajes se refrescan cada 0,2 s: se espera un poco para saber si la voz del paso ya empezó.
 	var voz_lista: bool = tiempo_en_paso_nudo >= 0.5 and (voz_libre or tiempo_en_paso_nudo >= ESPERA_MAXIMA_VOZ)
+	if voz_libre:
+		fase_hebra_texto = fase_hebra
 	if cumple:
 		_registrar_error_postura("", delta)
 		tiempo_nudo_bien += delta
@@ -2707,7 +2751,7 @@ func _evaluar_paso_nudo(punta_ganchillo: Vector3, delta: float) -> void:
 
 
 func _completar_paso_nudo() -> void:
-	var nombres: Array[String] = ["acercar_indice", "enrollar_dedo", "sujetar_cruce", "meter_ganchillo", "enganchar_hebra", "sacar_lazada", "ajustar_nudo"]
+	var nombres: Array[String] = ["acercar_indice", "enrollar_dedo", "sujetar_cruce", "meter_ganchillo", "enganchar_hebra", "sacar_lazada", "tomar_hebras", "ajustar_nudo"]
 	if progreso_xr:
 		progreso_xr.registrar_paso_completado(_etapa_clave(), nombres[paso_actual])
 	_limpiar_correccion()
@@ -2717,12 +2761,13 @@ func _completar_paso_nudo() -> void:
 		PasoLeccion.SUJETAR_CRUCE:
 			hilo_xr.formar_lazo_en_cruce(_punto_cruce_izq(), _normal_lazo_hacia_derecha())
 			_soltar_objeto_si_agarrado("hilo")
-		PasoLeccion.ENGANCHAR_HEBRA:
-			hilo_xr.enganchar_con_ganchillo(ganchillo)
-			salio_por_dentro = false
-			punta_nudo_previa = Vector3.ZERO
 		PasoLeccion.SACAR_LAZADA:
 			hilo_xr.iniciar_ajuste_en_ganchillo(ganchillo)
+			izq_se_abrio = false
+		PasoLeccion.TOMAR_HEBRAS:
+			hilo_xr.hebras_sueltas = false
+			hebras_tomadas = true
+			ajuste_guardado = 0.0
 			dist_tiron_base = -1.0
 		PasoLeccion.AJUSTAR_NUDO:
 			hilo_xr.actualizar_progreso_ajuste(1.0)
@@ -2752,7 +2797,103 @@ func _completar_paso_nudo() -> void:
 	_actualizar_ui_paso()
 
 
+func _giro_del_ganchillo() -> float:
+	# Ángulo del ganchillo alrededor de su propio eje, medido contra la vertical.
+	var eje: Vector3 = ganchillo.global_basis.y.normalized()
+	var arriba: Vector3 = Vector3.UP - eje * eje.y
+	if arriba.length() < 0.15:
+		return giro_inicial_gancho
+	return arriba.normalized().signed_angle_to(ganchillo.global_basis.z.normalized(), eje)
+
+
+func _evaluar_atrapar_hebra(punta_ganchillo: Vector3, delta: float) -> void:
+	var garganta: Vector3 = ganchillo.to_global(Vector3(0.0, 0.054, 0.0))
+	var fondo: float = hilo_xr.profundidad_en_lazo(punta_ganchillo)
+	giro_gancho = absf(wrapf(_giro_del_ganchillo() - giro_inicial_gancho, -PI, PI)) if fase_hebra in [1, 2] else 0.0
+
+	if fase_hebra == 3:
+		# Ya va en el ganchillo: puede seguir jalando de corrido, sin esperar a la voz.
+		_revisar_salida_por_lazo(punta_ganchillo)
+		hilo_xr.actualizar_salida_nudo(clampf(fondo / DIST_SACAR_HEBRA, 0.0, 1.0))
+		return
+
+	match fase_hebra:
+		0:
+			var junto: bool = hilo_xr.distancia_a_hebra_trabajo(ganchillo.to_global(Vector3(0.0, 0.030, 0.0)), punta_ganchillo) <= TOLERANCIA_HEBRA
+			if junto and _ganchillo_dentro_del_lazo(punta_ganchillo, PASADA_TRAS_HEBRA):
+				fase_hebra = 1
+				fondo_gancho = fondo
+				giro_inicial_gancho = _giro_del_ganchillo()
+				if sonido_xr:
+					sonido_xr.reproducir_clic()
+		1:
+			fondo_gancho = minf(fondo_gancho, fondo)
+			if giro_gancho >= GIRO_ATRAPAR:
+				fase_hebra = 2
+				fondo_gancho = fondo
+				if sonido_xr:
+					sonido_xr.reproducir_clic()
+			elif fondo > -hilo_xr.DIST_HEBRA_TRAS_LAZO + 0.004:
+				# Jaló sin girar: como con lana real, la punta se sale y la hebra se queda atrás.
+				fase_hebra = 0
+				_corregir_nudo_ya("Se escapó la hebra. Gira el ganchillo antes de jalar", "hebra_escapada")
+		2:
+			fondo_gancho = minf(fondo_gancho, fondo)
+			if giro_gancho < GIRO_ATRAPAR * 0.45:
+				fase_hebra = 1
+			elif fondo - fondo_gancho >= JALON_ATRAPAR:
+				fase_hebra = 3
+				hilo_xr.enganchar_con_ganchillo(ganchillo)
+				salio_por_dentro = false
+				punta_nudo_previa = Vector3.ZERO
+				_revisar_salida_por_lazo(punta_ganchillo)
+				if sonido_xr:
+					sonido_xr.reproducir_clic()
+				return
+	hilo_xr.poner_abrazo_hebra(giro_gancho / GIRO_ATRAPAR if fase_hebra in [1, 2] else 0.0, garganta, delta)
+
+
+func _evaluar_jalar_hebras(con_gancho: bool) -> String:
+	# El nudo se cierra solo mientras los dedos sujetan las dos hebras y las alejan del ganchillo. Se puede jalar varias veces.
+	if not mano_izq["disponible"]:
+		dist_tiron_base = -1.0
+		return ""
+	if hebras_tomadas and not cruce_sujeto:
+		hebras_tomadas = false
+		hilo_xr.hebras_sueltas = true
+	elif not hebras_tomadas and cruce_sujeto and hilo_xr.distancia_a_las_dos_hebras(_punto_cruce_izq()) <= DIST_TOMAR_HEBRAS:
+		hebras_tomadas = true
+		hilo_xr.hebras_sueltas = false
+		dist_tiron_base = -1.0
+	if not hebras_tomadas or not con_gancho:
+		dist_tiron_base = -1.0
+		return "Pellizca las dos hebras debajo del nudo" if not hebras_tomadas else ""
+	var separacion: float = ganchillo.to_global(Vector3(0.0, 0.042, 0.0)).distance_to(_punto_cruce_izq())
+	if dist_tiron_base < 0.0:
+		dist_tiron_base = separacion
+		ajuste_guardado = hilo_xr.factor_ajuste
+	dist_tiron_base = minf(dist_tiron_base, separacion)
+	# Se queda en 95 % hasta confirmar: el último tramo cierra el nudo.
+	hilo_xr.actualizar_progreso_ajuste(minf(ajuste_guardado + (separacion - dist_tiron_base) / RECORRIDO_TIRON_AJUSTE, 0.95))
+	return "Jala las dos hebras hacia abajo"
+
+
+func _corregir_nudo_ya(texto: String, clave: String) -> void:
+	# Corrección inmediata: solo sirve si se dice justo cuando ocurre.
+	alerta_correccion = texto
+	tiempo_alerta_correccion = 3.6
+	cooldown_correccion_postura = COOLDOWN_CORRECCION
+	ultimo_texto_hablado = ""
+	ultimo_clip_ovillin = ""
+	_hablar_ovillin(texto)
+	if progreso_xr:
+		progreso_xr.registrar_error(_etapa_clave(), clave)
+
+
 func _reiniciar_tiempos_paso_nudo() -> void:
+	fase_hebra = 0
+	fase_hebra_texto = 0
+	giro_gancho = 0.0
 	tiempo_en_paso_nudo = 0.0
 	tiempo_nudo_bien = 0.0
 	tiempo_sin_ganchillo_nudo = 0.0
@@ -2808,7 +2949,7 @@ func _revisar_salida_por_lazo(punta_ganchillo: Vector3) -> void:
 
 func _devolver_ganchillo_a_mesa(delta: float) -> void:
 	# Si se cae antes de atrapar la hebra, vuelve a la mesa para tomarlo con facilidad.
-	if mano_der["agarrando"] == "ganchillo" or paso_actual > PasoLeccion.ENGANCHAR_HEBRA:
+	if mano_der["agarrando"] == "ganchillo" or paso_actual > PasoLeccion.ENGANCHAR_HEBRA or fase_hebra == 3:
 		tiempo_sin_ganchillo_nudo = 0.0
 		return
 	tiempo_sin_ganchillo_nudo += delta
@@ -2817,22 +2958,32 @@ func _devolver_ganchillo_a_mesa(delta: float) -> void:
 
 
 func _texto_paso_nudo(pct: int) -> String:
-	var titulos: Array[String] = ["Lana sobre el índice", "Da una vuelta", "Sujeta el cruce", "Mete el ganchillo", "Atrapa la hebra", "Saca la hebra", "Ajusta el nudo"]
+	var titulos: Array[String] = ["Lana sobre el índice", "Da una vuelta", "Sujeta el cruce", "Mete el ganchillo", "Atrapa la hebra", "Saca la hebra", "Toma las dos hebras", "Ajusta el nudo"]
 	var ayudas: Array[String] = [
 		"Con tu mano derecha, pon la lana sobre la yema de tu índice izquierdo",
 		"Pasa la lana alrededor de la yema de tu índice hasta que se cruce",
 		"Junta tu pulgar y tu índice izquierdos sobre el cruce de la lana",
 		"Tómalo con tu mano derecha y pasa la punta por dentro del lazo",
-		"Empuja la punta hasta tocar la hebra clara, detrás del lazo",
+		"Pasa la punta más allá de la hebra clara, detrás del lazo",
 		"Trae el ganchillo hacia ti, por dentro del lazo, sin soltar el cruce",
-		"Sube el ganchillo y jala las dos hebras hacia abajo, sin apretar demasiado",
+		"Suelta el lazo y pellizca las dos hebras juntas, debajo del nudo",
+		"Sin soltarlas, jala las dos hebras hacia abajo hasta que el nudo se cierre",
 	]
+	var titulo: String = titulos[paso_actual]
 	var ayuda: String = ayudas[paso_actual]
+	if paso_actual == PasoLeccion.ENGANCHAR_HEBRA and fase_hebra_texto == 1:
+		titulo = "Gira el ganchillo"
+		ayuda = "Gira tu muñeca para que la boca del gancho abrace la hebra"
+	elif paso_actual == PasoLeccion.ENGANCHAR_HEBRA and fase_hebra_texto == 2:
+		titulo = "Jala la hebra"
+		ayuda = "Trae el ganchillo hacia ti: la hebra viene con él"
 	if nudo_va_bien:
 		ayuda = "✓ ¡Así está bien! Quédate un momento"
 	elif paso_actual > PasoLeccion.METER_GANCHILLO and mano_der["agarrando"] != "ganchillo":
 		ayuda = "Vuelve a tomar el ganchillo y seguimos donde ibas"
-	return "Nudo (%d/7 - %d%%): %s\n%s" % [paso_actual + 1, pct, titulos[paso_actual], ayuda]
+	elif paso_actual == PasoLeccion.AJUSTAR_NUDO and not hebras_tomadas:
+		ayuda = "Vuelve a pellizcar las dos hebras y sigue jalando"
+	return "Nudo (%d/8 - %d%%): %s\n%s" % [paso_actual + 1, pct, titulo, ayuda]
 
 
 func _dedo_doblado(muneca: Vector3, inter: Vector3, tip: Vector3) -> bool:
@@ -3824,23 +3975,34 @@ func _animar_guias_nudo() -> void:
 
 		PasoLeccion.METER_GANCHILLO:
 			if mano_der["agarrando"] == "ganchillo":
-				_poner_puntos_guia_nudo(punta, centro)
+				_poner_puntos_guia_nudo(punta, centro, true)
 
 		PasoLeccion.ENGANCHAR_HEBRA:
-			_poner_puntos_guia_nudo(punta, hilo_xr.obtener_punto_hebra_trabajo_global())
+			if fase_hebra == 1:
+				# Arco alrededor del ganchillo: muestra el giro de muñeca y se pinta de verde al girar.
+				var eje_g: Vector3 = ganchillo.global_basis.y.normalized()
+				var base_g: Vector3 = ganchillo.to_global(Vector3(0.0, 0.000, 0.0))
+				var arco: Array[Vector3] = []
+				for k in range(9):
+					arco.append(base_g + ganchillo.global_basis.x.normalized().rotated(eje_g, float(k) / 8.0 * PI * 0.9) * 0.028)
+				_actualizar_trayectoria_guia(arco, giro_gancho / GIRO_ATRAPAR)
+			elif fase_hebra == 0:
+				_poner_puntos_guia_nudo(punta, hilo_xr.obtener_punto_hebra_trabajo_global() - normal * 0.012, true)
 
 		PasoLeccion.SACAR_LAZADA:
 			# Si salió por fuera, primero hay que volver a entrar por el lazo.
 			var por_fuera: bool = hilo_xr.profundidad_en_lazo(punta) > 0.0 and not salio_por_dentro
-			_poner_puntos_guia_nudo(punta, centro - normal * 0.015 if por_fuera else centro + normal * (DIST_SACAR_HEBRA + 0.010))
+			_poner_puntos_guia_nudo(punta, centro - normal * 0.015 if por_fuera else centro + normal * (DIST_SACAR_HEBRA + 0.010), not por_fuera)
 
-		PasoLeccion.AJUSTAR_NUDO:
-			var cuello: Vector3 = ganchillo.to_global(Vector3(0.0, 0.042, 0.0))
-			var alto: float = (dist_tiron_base if dist_tiron_base > 0.0 else 0.08) + RECORRIDO_TIRON_AJUSTE + 0.010
-			_poner_puntos_guia_nudo(cuello, _punto_cruce_izq() + Vector3(0.0, alto, 0.0))
+		PasoLeccion.TOMAR_HEBRAS:
+			if izq_se_abrio:
+				_poner_puntos_guia_nudo(_punto_cruce_izq(), hilo_xr.to_global(hilo_xr.to_local(ganchillo.to_global(Vector3(0.0, 0.042, 0.0))) + hilo_xr.CAIDA_HEBRAS * 0.8), true)
 
 
-func _poner_puntos_guia_nudo(mueve: Vector3, destino: Vector3) -> void:
+func _poner_puntos_guia_nudo(mueve: Vector3, destino: Vector3, solo_si_cuesta: bool = false) -> void:
+	# En los pasos con ganchillo se mira la lana, no los puntos: solo aparecen si pasa un rato sin lograrlo.
+	if solo_si_cuesta and (nudo_va_bien or tiempo_en_paso_nudo < ESPERA_AYUDA_PUNTOS):
+		return
 	if puntos_guia_nudo.is_empty():
 		for i in range(2):
 			var esfera := SphereMesh.new()
@@ -4192,7 +4354,7 @@ func _calcular_progreso_actual() -> float:
 		parte = hilo_xr.progreso_trazo_lazo
 	elif hilo_xr and paso_actual == PasoLeccion.AJUSTAR_NUDO:
 		parte = hilo_xr.factor_ajuste
-	return (float(paso_actual) + parte * 0.95) / 7.0
+	return (float(paso_actual) + parte * 0.95) / 8.0
 
 
 func _leer_articulacion_mundo(tracker: XRHandTracker, joint_id: int, respaldo: Vector3) -> Vector3:
@@ -4500,9 +4662,9 @@ func _actualizar_mensaje_general() -> void:
 			if fase_d < 0.38:
 				texto = "DEMO 3D - Nudo: 1) Da una vuelta en la yema del índice y sujeta el cruce\nToca 'Practicar' cuando estés listo"
 			elif fase_d < 0.75:
-				texto = "DEMO 3D - Nudo: 2) Mete el ganchillo, atrapa la hebra clara y sácala por el lazo\nToca 'Practicar' cuando estés listo"
+				texto = "DEMO 3D - Nudo: 2) Mete el ganchillo, gíralo para atrapar la hebra y sácala por el lazo\nToca 'Practicar' cuando estés listo"
 			else:
-				texto = "DEMO 3D - Nudo: 3) Sube el ganchillo y jala las hebras para ajustar\nToca 'Practicar' cuando estés listo"
+				texto = "DEMO 3D - Nudo: 3) Pellizca las dos hebras y jálalas para cerrar el nudo\nToca 'Practicar' cuando estés listo"
 		_aplicar_mensaje_tablero(texto)
 		return
 
