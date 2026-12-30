@@ -112,10 +112,14 @@ const MOSTRAR_DEBUG_NORMAL_PALMA: bool = false
 const Y_ZONA_PLANA: float = -0.020
 const DIST_TOMAR_ZONA_PLANA: float = 0.060
 const DIST_PELLIZCO_CERRADO: float = 0.055
-const DIST_DEDO_MEDIO_MANGO: float = 0.040
+const DIST_DEDO_MEDIO_MANGO: float = 0.030
+const MEDIO_SOBRE_MANGO_MAX: float = 0.008
 const PUNTA_IZQUIERDA_MIN: float = 0.35
 const ALTURA_GANCHILLO_LEVANTADO: float = 0.850
-const TIEMPO_AGARRE_GANCHILLO: float = 1.20
+# Pasos guiados: 1 parte plana, 2 dedo medio, 3 punta a la izquierda, 4 mantener. Cada uno espera a que termine la voz.
+const TIEMPOS_PASO_AGARRE: Array[float] = [1.0, 1.5, 1.5, 3.0]
+const GRACIA_PASO_AGARRE: float = 0.40
+const ESPERA_MAXIMA_VOZ: float = 9.0
 # Palma derecha hacia abajo = cuchillo. Dos umbrales para que no cambie de estilo por temblor.
 const PALMA_ABAJO_CUCHILLO: float = 0.60
 const PALMA_ABAJO_LAPIZ: float = 0.40
@@ -172,6 +176,9 @@ var enhebrado_anular_ok: bool = false
 var enhebrado_indice_ok: bool = false
 var prepara_mano_ok: bool = false
 var pinza_tejido_ok: bool = false
+var paso_agarre: int = 0
+var tiempo_en_paso_agarre: float = 0.0
+var tiempo_fallo_agarre: float = 0.0
 var agarre_cuchillo: bool = false
 var mezcla_cuchillo: float = 0.0
 var zona_plana_visual: MeshInstance3D
@@ -1087,7 +1094,7 @@ func _actualizar_ovillin(delta: float) -> void:
 func _cargar_voces_ovillin() -> void:
 	voces_ovillin.clear()
 	var claves: Array[String] = [
-		"bienvenida", "postura_ganchillo", "corr_parte_plana", "corr_junta_plana", "corr_levanta_gancho", "corr_dedo_medio", "corr_punta_izquierda", "postura_prepara", "postura_menique", "postura_anular", "postura_anillo", "postura_tensar", "postura_mantener", "postura_sosten",
+		"bienvenida", "postura_ganchillo", "postura_gancho_medio", "postura_gancho_punta", "postura_gancho_manten", "corr_parte_plana", "corr_junta_plana", "corr_levanta_gancho", "corr_dedo_medio", "corr_punta_izquierda", "postura_prepara", "postura_menique", "postura_anular", "postura_anillo", "postura_tensar", "postura_mantener", "postura_sosten",
 		"corr_gira_palma", "corr_levanta_indice", "corr_detras_indice", "corr_baja_dedos", "corr_abre_pulgar", "corr_desde_atras",
 		"enhebra_cadena", "toma_ganchillo",
 		"nudo_estirar", "nudo_lazo", "nudo_meter", "nudo_enganchar", "nudo_sacar", "nudo_ajustar",
@@ -1123,6 +1130,12 @@ func _resolver_clave_voz_ovillin(limpio: String) -> String:
 		return "demo_nudo"
 	if t.contains("sujeta la lana con tres dedos"):
 		return "postura_sosten"
+	if t.contains("postura - fase 1") and t.contains("apóyalo debajo del mango"):
+		return "postura_gancho_medio"
+	if t.contains("postura - fase 1") and t.contains("gira la muñeca"):
+		return "postura_gancho_punta"
+	if t.contains("postura - fase 1") and t.contains("mantén el agarre"):
+		return "postura_gancho_manten"
 	if t.contains("tómalo de la parte plana"):
 		return "corr_parte_plana"
 	if t.contains("junta pulgar e índice en la parte plana"):
@@ -1450,7 +1463,7 @@ func _actualizar_guia_visual_postura() -> void:
 			etiqueta_objetivo_3d.pixel_size = 0.0007
 			etiqueta_objetivo_3d.text = "Agarre de cuchillo" if agarre_cuchillo else "Agarre de lápiz"
 			etiqueta_objetivo_3d.modulate = Color(0.45, 0.94, 1.0, 1.0)
-			etiqueta_objetivo_3d.global_position = mano_der.get("muneca", ganchillo.global_position) + Vector3(0.0, -0.108, 0.0)
+			etiqueta_objetivo_3d.global_position = ganchillo.to_global(Vector3(0.0, Y_PUNTA_GANCHILLO, 0.0)) + Vector3(-0.030, -0.155, 0.0)
 		return
 
 	var subpaso: int = 1 if not enhebrado_menique_ok else (2 if not enhebrado_anular_ok else (3 if not enhebrado_indice_ok else 4))
@@ -1953,14 +1966,17 @@ func _evaluar_agarre_ganchillo(delta: float) -> bool:
 		tiempo_postura_estable = maxf(0.0, tiempo_postura_estable - delta)
 		var cerca: bool = _punto_cercano_ganchillo(mano_der["ultimo_punto"]).distance_to(mano_der["ultimo_punto"]) <= DISTANCIA_DETECCION_GANCHILLO
 		_registrar_error_postura("Tómalo de la parte plana" if pellizca and cerca else "", delta)
-		_actualizar_lista_agarre(false, false, false)
+		tiempo_fallo_agarre += delta
+		if tiempo_fallo_agarre >= GRACIA_PASO_AGARRE and paso_agarre > 0:
+			_ir_a_paso_agarre(0)
+		_actualizar_lista_agarre()
 		return false
 
 	var medio: Vector3 = mano_der.get("medio_tip", Vector3.ZERO)
 	var mango: Vector3 = Geometry3D.get_closest_point_to_segment(
-		medio, ganchillo.to_global(Vector3(0.0, -0.080, 0.0)), ganchillo.to_global(Vector3(0.0, 0.020, 0.0))
+		medio, ganchillo.to_global(Vector3(0.0, -0.065, 0.0)), ganchillo.to_global(Vector3(0.0, 0.015, 0.0))
 	)
-	var medio_ok: bool = medio.distance_to(mango) <= DIST_DEDO_MEDIO_MANGO
+	var medio_ok: bool = medio.distance_to(mango) <= DIST_DEDO_MEDIO_MANGO and medio.y <= mango.y + MEDIO_SOBRE_MANGO_MAX
 	var izquierda: Vector3 = Vector3.LEFT
 	var cam := get_viewport().get_camera_3d()
 	if cam:
@@ -1968,30 +1984,78 @@ func _evaluar_agarre_ganchillo(delta: float) -> bool:
 		izquierda.y = 0.0
 		izquierda = izquierda.normalized() if izquierda.length_squared() > 0.001 else Vector3.LEFT
 	var punta_ok: bool = ganchillo.global_basis.y.normalized().dot(izquierda) >= PUNTA_IZQUIERDA_MIN
-	var levantado: bool = ganchillo.global_position.y >= ALTURA_GANCHILLO_LEVANTADO
-	_actualizar_lista_agarre(pellizca, medio_ok, punta_ok)
+	var plana_ok: bool = pellizca and ganchillo.global_position.y >= ALTURA_GANCHILLO_LEVANTADO
 
-	if pellizca and medio_ok and punta_ok and levantado:
+	# Primer requisito que falla entre los ya enseñados y el del paso actual.
+	var requisitos: Array[bool] = [plana_ok, medio_ok, punta_ok]
+	var falla: int = -1
+	for i in range(mini(paso_agarre + 1, 3)):
+		if not requisitos[i]:
+			falla = i
+			break
+
+	tiempo_en_paso_agarre += delta
+	var paso_listo: bool = false
+	if falla == -1:
+		tiempo_fallo_agarre = 0.0
 		_registrar_error_postura("", delta)
 		tiempo_postura_estable += delta
-		return tiempo_postura_estable >= TIEMPO_AGARRE_GANCHILLO
-	tiempo_postura_estable = maxf(0.0, tiempo_postura_estable - delta)
-	if not pellizca:
-		_registrar_error_postura("Junta pulgar e índice en la parte plana", delta)
-	elif not levantado:
-		_registrar_error_postura("Levanta un poco el ganchillo", delta)
-	elif not medio_ok:
-		_registrar_error_postura("Apoya el dedo medio debajo del mango", delta)
+		var voz_lista: bool = (
+			reproductor_voz_ovillin == null
+			or not reproductor_voz_ovillin.playing
+			or tiempo_en_paso_agarre >= ESPERA_MAXIMA_VOZ
+		)
+		# En el paso 4 la cuenta empieza cuando termina la instrucción.
+		if paso_agarre == 3 and not voz_lista:
+			tiempo_postura_estable = 0.0
+		paso_listo = voz_lista and tiempo_postura_estable >= TIEMPOS_PASO_AGARRE[paso_agarre]
 	else:
-		_registrar_error_postura("Apunta el ganchillo hacia la izquierda", delta)
+		tiempo_fallo_agarre += delta
+		if tiempo_fallo_agarre >= GRACIA_PASO_AGARRE:
+			tiempo_postura_estable = 0.0
+			if falla < paso_agarre:
+				_ir_a_paso_agarre(falla)
+		var avisos: Array[String] = [
+			"Junta pulgar e índice en la parte plana" if not pellizca else "Levanta un poco el ganchillo",
+			"Apoya el dedo medio debajo del mango",
+			"Apunta el ganchillo hacia la izquierda",
+		]
+		# Mientras Ovillín explica el paso no se corrige encima.
+		if reproductor_voz_ovillin == null or not reproductor_voz_ovillin.playing:
+			_registrar_error_postura(avisos[falla], delta)
+	_actualizar_lista_agarre()
+	if paso_listo:
+		if paso_agarre == 3:
+			return true
+		_ir_a_paso_agarre(paso_agarre + 1)
+		if sonido_xr:
+			sonido_xr.reproducir_paso()
 	return false
 
 
-func _actualizar_lista_agarre(plana_ok: bool, medio_ok: bool, punta_ok: bool) -> void:
-	var estados: Array = [plana_ok, medio_ok, punta_ok]
-	var textos: Array = ["Pulgar e índice en la parte plana", "Dedo medio debajo", "Punta a la izquierda"]
+func _ir_a_paso_agarre(nuevo: int) -> void:
+	paso_agarre = nuevo
+	_limpiar_correccion()
+	tiempo_postura_estable = 0.0
+	tiempo_en_paso_agarre = 0.0
+	tiempo_fallo_agarre = 0.0
+
+
+func _texto_paso_agarre() -> String:
+	match paso_agarre:
+		1:
+			return "Postura - Fase 1 (2/4): Dedo medio\nApóyalo debajo del mango, como soporte"
+		2:
+			return "Postura - Fase 1 (3/4): Punta a la izquierda\nGira la muñeca hasta que la punta mire a tu mano izquierda"
+		3:
+			return "Postura - Fase 1 (4/4): Mantén el agarre\nNo lo sueltes: %d" % maxi(1, ceili(TIEMPOS_PASO_AGARRE[3] - tiempo_postura_estable))
+	return "Postura - Fase 1 (1/4): Toma el ganchillo\nPellizca la parte plana con pulgar e índice y levántalo"
+
+
+func _actualizar_lista_agarre() -> void:
+	var textos: Array[String] = ["1. Pulgar e índice en la parte plana", "2. Dedo medio debajo", "3. Punta a la izquierda", "4. Mantén el agarre"]
 	if lista_agarre.is_empty():
-		for i in range(3):
+		for i in range(4):
 			var lbl := Label3D.new()
 			lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			lbl.font_size = 22
@@ -2000,13 +2064,20 @@ func _actualizar_lista_agarre(plana_ok: bool, medio_ok: bool, punta_ok: bool) ->
 			lbl.no_depth_test = true
 			add_child(lbl)
 			lista_agarre.append(lbl)
-	var base: Vector3 = mano_der.get("muneca", ganchillo.global_position)
-	for i in range(3):
-		var ok: bool = estados[i]
+	# Debajo de la punta del ganchillo: ahí no tapa la mano ni el panel de botones.
+	var base: Vector3 = ganchillo.to_global(Vector3(0.0, Y_PUNTA_GANCHILLO, 0.0))
+	for i in range(4):
 		lista_agarre[i].visible = mano_der["agarrando"] == "ganchillo"
-		lista_agarre[i].text = ("✓ " if ok else "○ ") + str(textos[i])
-		lista_agarre[i].modulate = Color(0.42, 1.0, 0.62, 1.0) if ok else Color(1.0, 0.90, 0.42, 1.0)
-		lista_agarre[i].global_position = base + Vector3(0.0, -0.045 - 0.020 * float(i), 0.0)
+		lista_agarre[i].global_position = base + Vector3(-0.030, -0.070 - 0.020 * float(i), 0.0)
+		if i < paso_agarre:
+			lista_agarre[i].text = "✓ " + textos[i]
+			lista_agarre[i].modulate = Color(0.42, 1.0, 0.62, 1.0)
+		elif i == paso_agarre:
+			lista_agarre[i].text = "→ " + textos[i]
+			lista_agarre[i].modulate = Color(1.0, 0.90, 0.42, 1.0)
+		else:
+			lista_agarre[i].text = textos[i]
+			lista_agarre[i].modulate = Color(0.85, 0.90, 0.95, 0.45)
 
 
 func _actualizar_guias_agarre_ganchillo() -> void:
@@ -3405,6 +3476,9 @@ func _reiniciar_leccion() -> void:
 	if leccion_activa == LeccionActiva.POSTURA:
 		paso_postura = PasoPostura.ENHEBRAR_DEDOS
 		fase_ganchillo_postura_ok = false
+		paso_agarre = 0
+		tiempo_en_paso_agarre = 0.0
+		tiempo_fallo_agarre = 0.0
 		prepara_mano_ok = false
 		enhebrado_menique_ok = false
 		enhebrado_anular_ok = false
@@ -3870,6 +3944,8 @@ func _calcular_progreso_actual() -> float:
 		var base_p: float = 0.0
 		if fase_ganchillo_postura_ok:
 			base_p += 0.20
+		else:
+			base_p += 0.05 * float(paso_agarre)
 		if prepara_mano_ok:
 			base_p += 0.15
 		if enhebrado_menique_ok:
@@ -4242,7 +4318,7 @@ func _actualizar_mensaje_general() -> void:
 			texto = "¡Excelente postura! (100%)\nGanaste tu primera recompensa en la bandeja"
 		else:
 			if not fase_ganchillo_postura_ok:
-				texto = "Postura - Fase 1: Toma el ganchillo\nPellizca la parte plana, pon el dedo medio debajo y apunta a la izquierda"
+				texto = _texto_paso_agarre()
 			elif not prepara_mano_ok:
 				texto = "Postura - Fase 2: Prepara tu mano\nGira tu palma izquierda hacia ti y levanta el dedo índice"
 			elif not enhebrado_menique_ok:
