@@ -77,6 +77,15 @@ const ANCHO_BARRA_PROGRESO: float = 0.78
 const RECORRIDO_TIRON_AJUSTE: float = 0.060
 # Nudo deslizado: segundos que hay que mantener bien hecho cada uno de los 8 pasos.
 const TIEMPOS_PASO_NUDO: Array[float] = [0.6, 0.4, 0.9, 0.5, 0.2, 0.4, 0.5, 0.5]
+# Agarre para tejer (Cadeneta y Punto bajo), en 4 pasos.
+const TIEMPOS_AGARRE_TEJER: Array[float] = [0.5, 0.6, 0.5, 1.0]
+const TOLERANCIA_AGUJERO_CADENA: float = 0.014
+const PASADA_AGUJERO_CADENA: float = 0.012
+const DIST_HEBRA_PUNO: float = 0.060
+const DIST_PELLIZCAR_TEJIDO: float = 0.042
+const PELLIZCO_MEDIO_CERRADO: float = 0.036
+const PELLIZCO_MEDIO_ABIERTO: float = 0.064
+const GRACIA_SOLTAR_TEJIDO: float = 0.40
 const DIST_LANA_SOBRE_INDICE: float = 0.050
 const DIST_PULGAR_CRUCE: float = 0.034
 const DIST_PULGAR_SUELTA_CRUCE: float = 0.062
@@ -94,8 +103,11 @@ const TOTAL_ESLABONES_CADENETA: int = 3
 const TOTAL_PUNTOS_BAJOS: int = 2
 const RETO_ESLABONES_CADENETA: int = 8
 const RETO_PUNTOS_BAJOS: int = 7
-const DISTANCIA_JALON_CADENETA: float = 0.105
-const ANGULO_LAZADA_CADENETA: float = 2.55
+const DISTANCIA_JALON_CADENETA: float = 0.060
+const LAZADA_LADO_DEBAJO: float = 0.010
+const LAZADA_LADO_ENCIMA: float = 0.006
+const LAZADA_SUBIDA: float = 0.012
+const LAZADA_FONDO_MIN: float = -0.009
 const COOLDOWN_PASO_CROCHET: float = 1.25
 const DURACION_CICLO_DEMO: float = 12.0
 const DURACION_CICLO_DEMO_PB: float = 22.0
@@ -164,11 +176,6 @@ var paso_cadeneta: PasoCadeneta = PasoCadeneta.TOMAR_LAZADA
 var paso_punto_bajo: PasoPuntoBajo = PasoPuntoBajo.ENTRAR_ESLABON
 var pos_inicio_jalon_cadeneta: Vector3 = Vector3.ZERO
 var pos_inicio_jalon_pb: Vector3 = Vector3.ZERO
-var pos_ancla_lazada: Vector3 = Vector3.ZERO
-var angulo_lazada_cadeneta: float = 0.0
-var vec_lazada_anterior: Vector3 = Vector3.ZERO
-var recorrido_zona_lazada: float = 0.0
-var pos_lazada_zona_prev: Vector3 = Vector3.ZERO
 var dist_tiron_base: float = -1.0
 var tiempo_anim: float = 0.0
 var tiempo_demo: float = 0.0
@@ -288,6 +295,16 @@ var nudo_va_bien: bool = false
 var cruce_sujeto: bool = false
 var salio_por_dentro: bool = false
 var punta_nudo_previa: Vector3 = Vector3.ZERO
+var paso_agarre_tejer: int = 0
+var lazada_vista_debajo: bool = false
+var lazada_lado_min: float = 0.0
+var tiempo_punta_alta: float = 0.0
+var tiempo_lazada_encima: float = 0.0
+var progreso_vuelta: float = 0.0
+var puno_visto_abierto: bool = false
+var indice_visto_debajo: bool = false
+var agarre_firme: bool = false
+var tiempo_sin_agarre: float = 0.0
 var fase_hebra: int = 0                     # 0: pasar la punta, 1: girar, 2: jalar, 3: atrapada
 var fase_hebra_texto: int = 0
 var giro_inicial_gancho: float = 0.0
@@ -396,26 +413,11 @@ func _process(delta: float) -> void:
 			_confirmar_transicion_nivel()
 	elif not mostrando_resumen:
 		if hilo_xr:
-			var tejer_dedos: bool = (
-				mano_izq["disponible"]
-				and not _leccion_esta_completada()
-				and (
-					(leccion_activa == LeccionActiva.POSTURA and enhebrado_menique_ok)
-					or (leccion_activa == LeccionActiva.CADENETA and (paso_cadeneta != PasoCadeneta.ENHEBRAR_DEDOS or enhebrado_indice_ok))
-					or (leccion_activa == LeccionActiva.PUNTO_BAJO and (paso_punto_bajo != PasoPuntoBajo.ENHEBRAR_DEDOS or enhebrado_indice_ok))
-				)
-			)
-			if tejer_dedos and leccion_activa != LeccionActiva.POSTURA:
-				hilo_xr.actualizar_mano_izquierda_tejer(
-					mano_izq["punta_indice"],
-					mano_izq["anular_punta"],
-					true,
-					mano_izq.get("menique", Vector3.ZERO),
-					mano_izq.get("punta_pulgar", Vector3.ZERO),
-					mano_izq.get("palma", Vector3.ZERO)
-				)
+			if leccion_activa in [LeccionActiva.CADENETA, LeccionActiva.PUNTO_BAJO]:
+				if not _leccion_esta_completada():
+					_llevar_lana_en_mano_izq(delta)
 			else:
-				hilo_xr.actualizar_mano_izquierda_tejer(Vector3.ZERO, Vector3.ZERO, false)
+				hilo_xr.soltar_agarre_tejer()
 
 		if progreso_xr and not _leccion_esta_completada():
 			progreso_xr.acumular_tiempo(delta)
@@ -1130,7 +1132,8 @@ func _cargar_voces_ovillin() -> void:
 	var claves: Array[String] = [
 		"bienvenida", "postura_ganchillo", "postura_gancho_medio", "postura_gancho_punta", "postura_gancho_manten", "postura_gancho_retoma", "corr_parte_plana", "corr_junta_plana", "corr_levanta_gancho", "corr_dedo_medio", "corr_punta_izquierda", "postura_prepara", "postura_menique", "postura_anular", "postura_anillo", "postura_tensar", "postura_mantener", "postura_sosten",
 		"corr_gira_palma", "corr_levanta_indice", "corr_detras_indice", "corr_baja_dedos", "corr_abre_pulgar", "corr_desde_atras",
-		"enhebra_cadena", "toma_ganchillo",
+		"toma_ganchillo",
+		"tejer_gancho", "tejer_puno", "tejer_indice", "tejer_pellizca", "tejer_vuelve", "tejer_sujeta", "corr_t_acerca", "corr_t_cierra", "corr_t_baja_indice", "corr_t_levanta", "corr_t_pellizca", "corr_t_estira", "corr_t_baja_punta", "corr_t_detras", "corr_t_no_sueltes",
 		"nudo_indice", "nudo_vuelta", "nudo_cruce", "nudo_meter_lazo", "nudo_pasa_punta", "nudo_sacar_hebra", "nudo_cierra",
 		"corr_n_yema", "corr_n_retoma", "corr_n_sigue", "corr_n_junta", "corr_n_dentro", "corr_n_pasa", "corr_n_saca_dentro", "corr_n_hacia_ti", "corr_n_escapo", "corr_n_gira", "corr_n_jala_gancho", "corr_n_abre", "corr_n_pellizca", "corr_n_jala_hebras", "nudo_gira", "nudo_jala_hebra", "nudo_toma_hebras", "corr_n_no_sueltes",
 		"cadeneta_lazada", "cadeneta_pasar",
@@ -1213,6 +1216,36 @@ func _resolver_clave_voz_ovillin(limpio: String) -> String:
 		return "corr_n_hacia_ti"
 	if t.contains("no sueltes el cruce"):
 		return "corr_n_no_sueltes"
+	if t.contains("baja primero la punta"):
+		return "corr_t_baja_punta"
+	if t.contains("por detrás de la hebra, no por delante"):
+		return "corr_t_detras"
+	if t.contains("no sueltes el tejido"):
+		return "corr_t_no_sueltes"
+	if t.contains("agarre para tejer: toma el ganchillo"):
+		return "tejer_gancho"
+	if t.contains("agarre para tejer: cierra meñique"):
+		return "tejer_puno"
+	if t.contains("agarre para tejer: índice por debajo"):
+		return "tejer_indice"
+	if t.contains("agarre para tejer: pellizca el tejido"):
+		return "tejer_pellizca"
+	if t.contains("vuelve a tu agarre"):
+		return "tejer_vuelve"
+	if t.contains("sujeta el tejido"):
+		return "tejer_sujeta"
+	if t.contains("acerca tu mano izquierda abierta"):
+		return "corr_t_acerca"
+	if t.contains("cierra meñique y anular sobre la hebra"):
+		return "corr_t_cierra"
+	if t.contains("baja el índice y mételo"):
+		return "corr_t_baja_indice"
+	if t.contains("ahora levanta el índice con la hebra"):
+		return "corr_t_levanta"
+	if t.contains("pellizca con pulgar y dedo medio"):
+		return "corr_t_pellizca"
+	if t.contains("estira el índice para tensar la hebra"):
+		return "corr_t_estira"
 	if t.contains("sujeta la lana con tres dedos"):
 		return "postura_sosten"
 	if t.contains("fase 1: dedo medio"):
@@ -1255,8 +1288,6 @@ func _resolver_clave_voz_ovillin(limpio: String) -> String:
 		return "postura_anular"
 	if t.contains("postura - fase 2") and t.contains("detrás del índice"):
 		return "postura_tensar"
-	if t.contains("acerca tu mano izquierda a la hebra"):
-		return "enhebra_cadena"
 	if t.contains("toma el ganchillo") or t.contains("primero toma el ganchillo") or t.contains("ahora toma el ganchillo"):
 		return "toma_ganchillo"
 	if t.contains("anillo guía-hilo") and t.contains("acerca"):
@@ -1936,6 +1967,10 @@ func _detectar_objetivo_cercano(mano: Dictionary, otra_mano: Dictionary, punto_p
 		if paso_actual < PasoLeccion.METER_GANCHILLO:
 			return "hilo" if punto_pinza.distance_to(hilo_xr.obtener_punta_global()) <= DISTANCIA_DETECCION_HILO else ""
 		return "ganchillo" if punto_pinza.distance_to(_punto_cercano_ganchillo(punto_pinza)) <= DISTANCIA_DETECCION_GANCHILLO else ""
+
+	if mano["lado"] == "izq" and leccion_activa in [LeccionActiva.CADENETA, LeccionActiva.PUNTO_BAJO]:
+		# Esos dedos sujetan la hebra y el tejido: no deben llevarse el ovillo.
+		return ""
 
 	var permitir_hilo: bool = not (
 		mano["lado"] == "der"
@@ -2628,7 +2663,7 @@ func _evaluar_paso_leccion(delta: float) -> void:
 		return
 
 	if leccion_activa == LeccionActiva.PUNTO_BAJO:
-		_evaluar_paso_punto_bajo(punta_ganchillo)
+		_evaluar_paso_punto_bajo(punta_ganchillo, delta)
 		return
 
 	if leccion_activa == LeccionActiva.CADENETA:
@@ -2888,6 +2923,12 @@ func _corregir_nudo_ya(texto: String, clave: String) -> void:
 	_hablar_ovillin(texto)
 	if progreso_xr:
 		progreso_xr.registrar_error(_etapa_clave(), clave)
+
+
+func _corregir_si_toca(texto: String, clave: String) -> void:
+	# Igual que _corregir_nudo_ya, pero sin repetirse mientras el aviso sigue en pantalla.
+	if alerta_correccion != texto:
+		_corregir_nudo_ya(texto, clave)
 
 
 func _reiniciar_tiempos_paso_nudo() -> void:
@@ -3379,40 +3420,169 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 				_registrar_error_postura("Abre el pulgar", delta)
 		return false
 
-	# En Cadeneta y Punto Bajo: 2 pasos claros sin auto-enganche:
-	# (1) Mano izquierda se acerca a la hebra y levanta el índice para tensarla.
-	# (2) Mano derecha toma el ganchillo verde para empezar a tejer.
-	var ancla_ovillo: Vector3 = ovillo.global_position
-	var p_extremo: Vector3 = hilo_xr.obtener_segmento_hebra_cadeneta_global()[1]
-	if not enhebrado_indice_ok:
-		var punto_cercano_ind: Vector3 = Geometry3D.get_closest_point_to_segment(p_ind, ancla_ovillo, p_extremo)
-		var punto_cercano_pal: Vector3 = Geometry3D.get_closest_point_to_segment(p_pal, ancla_ovillo, p_extremo)
-		var cerca_hebra: bool = p_ind.distance_to(punto_cercano_ind) <= 0.065 or p_pal.distance_to(punto_cercano_pal) <= 0.065
-		var indice_arriba: bool = p_ind.y >= p_pal.y + 0.022
-		if cerca_hebra and indice_arriba:
-			tiempo_enhebrado_dedo += delta
-			if tiempo_enhebrado_dedo >= 0.65:
-				tiempo_enhebrado_dedo = 0.0
-				enhebrado_menique_ok = true
-				enhebrado_anular_ok = true
-				enhebrado_indice_ok = true
-				if sonido_xr:
-					sonido_xr.reproducir_paso()
-				_actualizar_ui_paso()
-		else:
-			tiempo_enhebrado_dedo = maxf(0.0, tiempo_enhebrado_dedo - delta)
+	return false
+
+
+func _punto_puno_izq() -> Vector3:
+	# Hueco donde meñique y anular aprietan la hebra contra la palma.
+	var dedos: Vector3 = (mano_izq["menique_inter"] as Vector3).lerp(mano_izq["anular_inter"], 0.5)
+	return dedos.lerp(mano_izq["palma"], 0.35)
+
+
+func _punto_lana_en_indice() -> Vector3:
+	# La lana corre por encima del índice, cerca de su base (no por la yema).
+	return (mano_izq["indice_prox"] as Vector3).lerp(mano_izq["indice_inter"], 0.70) - (mano_izq["normal_palma"] as Vector3) * 0.010
+
+
+func _punto_pellizco_medio() -> Vector3:
+	return (mano_izq["punta_pulgar"] as Vector3).lerp(mano_izq["medio_tip"], 0.5)
+
+
+func _indice_izq_estirado() -> bool:
+	var a: Vector3 = (mano_izq["indice_inter"] - mano_izq["indice_prox"]).normalized()
+	var b: Vector3 = (mano_izq["indice_tip"] - mano_izq["indice_inter"]).normalized()
+	# Recto y sin caer por debajo de su nudillo.
+	return a.dot(b) >= 0.65 and (mano_izq["indice_tip"] as Vector3).y >= (mano_izq["indice_prox"] as Vector3).y
+
+
+func _llevar_lana_en_mano_izq(delta: float) -> void:
+	# La lana y el tejido siguen a los dedos. Si el visor pierde la mano un momento, todo se queda donde estaba.
+	if not mano_izq["disponible"]:
+		return
+	var separacion: float = (mano_izq["punta_pulgar"] as Vector3).distance_to(mano_izq["medio_tip"])
+	var cierra: bool = separacion <= (PELLIZCO_MEDIO_ABIERTO if agarre_firme else PELLIZCO_MEDIO_CERRADO) and _indice_izq_estirado()
+	tiempo_sin_agarre = 0.0 if cierra else tiempo_sin_agarre + delta
+	if cierra:
+		agarre_firme = true
+	elif tiempo_sin_agarre >= GRACIA_SOLTAR_TEJIDO:
+		agarre_firme = false
+	hilo_xr.actualizar_agarre_tejer(hilo_xr.fase_agarre_tejer, _punto_puno_izq(), _punto_lana_en_indice(), _punto_pellizco_medio())
+
+
+func _tejido_sujeto() -> bool:
+	return agarre_firme and hilo_xr.fase_agarre_tejer >= 3 and hilo_xr.tension_cadeneta_activa()
+
+
+func _iniciar_agarre_tejer() -> void:
+	paso_agarre_tejer = 0
+	puno_visto_abierto = false
+	indice_visto_debajo = false
+	agarre_firme = false
+	tiempo_sin_agarre = 0.0
+	cooldown_correccion_postura = 0.0
+	_registrar_error_postura("", 0.0)
+	_reiniciar_tiempos_paso_nudo()
+	if hilo_xr:
+		hilo_xr.soltar_agarre_tejer()
+
+
+func _punto_cercano_hebra(pos: Vector3) -> Vector3:
+	var hebra: Array[Vector3] = hilo_xr.obtener_hebra_para_agarrar_global()
+	var mejor: Vector3 = hebra[0]
+	for i in range(hebra.size() - 1):
+		var q: Vector3 = Geometry3D.get_closest_point_to_segment(pos, hebra[i], hebra[i + 1])
+		if q.distance_to(pos) < mejor.distance_to(pos):
+			mejor = q
+	return mejor
+
+
+func _evaluar_agarre_tejer(delta: float) -> bool:
+	# Orden real: ganchillo, hebra dentro del puño, índice por debajo y arriba, y pellizco con pulgar y medio.
+	if cooldown_correccion_postura > 0.0:
+		cooldown_correccion_postura = maxf(0.0, cooldown_correccion_postura - delta)
+	tiempo_en_paso_nudo += delta
+	var con_gancho: bool = mano_der["agarrando"] == "ganchillo"
+	var con_izq: bool = mano_izq["disponible"]
+	var cumple: bool = false
+	var aviso: String = ""
+
+	if paso_agarre_tejer == 0:
+		cumple = con_gancho
+	elif con_izq and con_gancho:
+		var muneca: Vector3 = mano_izq["muneca"]
+		var dos_doblados: bool = (
+			_dedo_doblado(muneca, mano_izq["menique_inter"], mano_izq["menique_tip"])
+			and _dedo_doblado(muneca, mano_izq["anular_inter"], mano_izq["anular_tip"])
+		)
+		match paso_agarre_tejer:
+			1:
+				var puno: Vector3 = _punto_puno_izq()
+				var cerca: bool = puno.distance_to(_punto_cercano_hebra(puno)) <= DIST_HEBRA_PUNO
+				# Hay que llegar con los dedos abiertos y cerrarlos sobre la hebra.
+				if hilo_xr.fase_agarre_tejer == 0:
+					if not dos_doblados and cerca:
+						puno_visto_abierto = true
+					if puno_visto_abierto and dos_doblados and cerca:
+						hilo_xr.fase_agarre_tejer = 1
+				elif not dos_doblados:
+					hilo_xr.fase_agarre_tejer = 0
+				cumple = hilo_xr.fase_agarre_tejer == 1
+				if not puno_visto_abierto:
+					aviso = "Acerca tu mano izquierda abierta a la hebra"
+				else:
+					aviso = "Cierra meñique y anular sobre la hebra"
+			2:
+				var yema: Vector3 = mano_izq["indice_tip"]
+				var cuello: Vector3 = ganchillo.to_global(Vector3(0.0, 0.042, 0.0))
+				var linea: Vector3 = Geometry3D.get_closest_point_to_segment(yema, _punto_puno_izq(), cuello)
+				if yema.y <= linea.y - 0.003 and yema.distance_to(linea) <= 0.095:
+					indice_visto_debajo = true
+				cumple = indice_visto_debajo and _indice_izq_estirado() and yema.y >= linea.y + 0.022
+				hilo_xr.fase_agarre_tejer = 2 if cumple else 1
+				if not indice_visto_debajo:
+					aviso = "Baja el índice y mételo debajo de la hebra"
+				else:
+					aviso = "Ahora levanta el índice con la hebra encima"
+			3:
+				var separacion: float = (mano_izq["punta_pulgar"] as Vector3).distance_to(mano_izq["medio_tip"])
+				if hilo_xr.fase_agarre_tejer < 3:
+					var junto: bool = _punto_pellizco_medio().distance_to(hilo_xr.obtener_base_tejido_global()) <= DIST_PELLIZCAR_TEJIDO
+					if junto and separacion <= PELLIZCO_MEDIO_CERRADO:
+						hilo_xr.fase_agarre_tejer = 3
+				elif separacion >= PELLIZCO_MEDIO_ABIERTO:
+					hilo_xr.fase_agarre_tejer = 2
+				cumple = hilo_xr.fase_agarre_tejer == 3 and _tejido_sujeto() and _indice_izq_estirado()
+				if hilo_xr.fase_agarre_tejer < 3:
+					aviso = "Pellizca con pulgar y dedo medio, debajo del ganchillo"
+				else:
+					aviso = "Estira el índice para tensar la hebra"
+
+	nudo_va_bien = cumple
+	var voz_libre: bool = reproductor_voz_ovillin == null or not reproductor_voz_ovillin.playing
+	var voz_lista: bool = tiempo_en_paso_nudo >= 0.5 and (voz_libre or tiempo_en_paso_nudo >= ESPERA_MAXIMA_VOZ)
+	if not cumple:
+		tiempo_nudo_bien = maxf(0.0, tiempo_nudo_bien - delta * 0.5)
+		if voz_libre and tiempo_en_paso_nudo >= 4.0:
+			_registrar_error_postura(aviso, delta)
+		return false
+	_registrar_error_postura("", delta)
+	tiempo_nudo_bien += delta
+	if not voz_lista or tiempo_nudo_bien < TIEMPOS_AGARRE_TEJER[paso_agarre_tejer]:
 		return false
 
-	# Paso 2: lana ya sujeta en mano izquierda -> ahora toma el ganchillo con mano derecha.
-	var gancho_ok: bool = mano_der["agarrando"] == "ganchillo"
-	if gancho_ok:
-		tiempo_postura_estable += delta
-		if tiempo_postura_estable >= 0.25:
-			tiempo_postura_estable = 0.0
-			return true
-	else:
-		tiempo_postura_estable = maxf(0.0, tiempo_postura_estable - delta)
-	return false
+	_limpiar_correccion()
+	if progreso_xr:
+		progreso_xr.registrar_paso_completado(_etapa_clave(), "agarre_%d" % (paso_agarre_tejer + 1))
+	paso_agarre_tejer += 1
+	_reiniciar_tiempos_paso_nudo()
+	return paso_agarre_tejer >= 4
+
+
+func _texto_agarre_tejer() -> String:
+	var paso: int = mini(paso_agarre_tejer, 3)
+	var titulos: Array[String] = ["Toma el ganchillo", "Cierra meñique y anular", "Índice por debajo", "Pellizca el tejido"]
+	var ayudas: Array[String] = [
+		"Tu tejido ya está puesto en él. Tómalo con tu mano derecha",
+		"Lleva tu mano izquierda a la hebra y atrápala con esos dos dedos",
+		"Mete el índice por debajo de la hebra y levántalo con la lana encima",
+		"Junta pulgar y dedo medio debajo del ganchillo, con el índice estirado",
+	]
+	var ayuda: String = ayudas[paso]
+	if nudo_va_bien:
+		ayuda = "✓ ¡Así está bien! Quédate un momento"
+	elif paso > 0 and mano_der["agarrando"] != "ganchillo":
+		ayuda = "Vuelve a tomar el ganchillo y seguimos donde ibas"
+	return "Agarre para tejer (%d/4): %s\n%s" % [paso + 1, titulos[paso], ayuda]
 
 
 func _evaluar_paso_postura(delta: float) -> void:
@@ -3444,12 +3614,12 @@ func _evaluar_paso_cadeneta(punta_ganchillo: Vector3, delta: float) -> void:
 	if cooldown_paso_crochet > 0.0:
 		return
 
-	var tension_ok: bool = hilo_xr.tension_cadeneta_activa()
+	var tension_ok: bool = _tejido_sujeto()
 	var gancho_ok: bool = mano_der["agarrando"] == "ganchillo"
 
 	match paso_cadeneta:
 		PasoCadeneta.ENHEBRAR_DEDOS:
-			if _evaluar_enganche_mano_izquierda(delta, 0.55):
+			if _evaluar_agarre_tejer(delta):
 				paso_cadeneta = PasoCadeneta.TOMAR_LAZADA
 				cooldown_paso_crochet = 0.45
 				if sonido_xr:
@@ -3458,12 +3628,11 @@ func _evaluar_paso_cadeneta(punta_ganchillo: Vector3, delta: float) -> void:
 
 		PasoCadeneta.TOMAR_LAZADA:
 			if not (tension_ok and gancho_ok):
-				_reiniciar_vuelta_lazada()
-				hilo_xr.actualizar_progreso_lazada_cadeneta(0.0)
+				# Se pausa sin borrar lo que ya se rodeó.
 				return
 
 			var lazada_lista: bool = _evaluar_vuelta_lazada(punta_ganchillo)
-			var prog_laz: float = clampf(absf(angulo_lazada_cadeneta) / ANGULO_LAZADA_CADENETA, 0.0, 1.0)
+			var prog_laz: float = progreso_vuelta
 			hilo_xr.actualizar_progreso_lazada_cadeneta(1.0 if lazada_lista else prog_laz)
 			if lazada_lista:
 				_limpiar_correccion()
@@ -3478,6 +3647,9 @@ func _evaluar_paso_cadeneta(punta_ganchillo: Vector3, delta: float) -> void:
 		PasoCadeneta.PASAR_LAZADA:
 			if not gancho_ok:
 				_disparar_correccion("sin_ganchillo", "Sujeta el ganchillo mientras pasas la lazada")
+				return
+			if not agarre_firme:
+				_corregir_si_toca("No sueltes el tejido mientras jalas", "suelta_tejido")
 				return
 			var dist_jalon: float = _medir_jalon_atras(punta_ganchillo, pos_inicio_jalon_cadeneta)
 			var prog_jalon: float = clampf(dist_jalon / DISTANCIA_JALON_CADENETA, 0.0, 1.0)
@@ -3519,17 +3691,17 @@ func _evaluar_paso_cadeneta(punta_ganchillo: Vector3, delta: float) -> void:
 					_continuar_a_punto_bajo()
 
 
-func _evaluar_paso_punto_bajo(punta_ganchillo: Vector3) -> void:
+func _evaluar_paso_punto_bajo(punta_ganchillo: Vector3, delta: float) -> void:
 	if cooldown_paso_crochet > 0.0:
 		return
 
-	var tension_ok: bool = hilo_xr.tension_cadeneta_activa()
+	var tension_ok: bool = _tejido_sujeto()
 	var gancho_ok: bool = mano_der["agarrando"] == "ganchillo"
 	var pos_esl: Vector3 = hilo_xr.obtener_posicion_eslabon_pb_global()
 
 	match paso_punto_bajo:
 		PasoPuntoBajo.ENHEBRAR_DEDOS:
-			if _evaluar_enganche_mano_izquierda(get_process_delta_time(), 0.45):
+			if _evaluar_agarre_tejer(delta):
 				paso_punto_bajo = PasoPuntoBajo.ENTRAR_ESLABON
 				cooldown_paso_crochet = 0.45
 				if sonido_xr:
@@ -3538,13 +3710,10 @@ func _evaluar_paso_punto_bajo(punta_ganchillo: Vector3) -> void:
 
 		PasoPuntoBajo.ENTRAR_ESLABON:
 			_reiniciar_vuelta_lazada()
-			if gancho_ok:
-				var diff_esl: Vector3 = punta_ganchillo - pos_esl
-				var dist_xy: float = Vector2(diff_esl.x, diff_esl.y).length()
-				var profundidad_ok: bool = diff_esl.z <= -0.015 and diff_esl.z >= -0.120
-				if dist_xy <= 0.044 and profundidad_ok:
+			if gancho_ok and tension_ok:
+				if _ganchillo_atraviesa_eslabon(punta_ganchillo, pos_esl):
 					tiempo_confirmacion_paso += get_process_delta_time()
-					if tiempo_confirmacion_paso >= 0.20:
+					if tiempo_confirmacion_paso >= 0.30:
 						tiempo_confirmacion_paso = 0.0
 						_limpiar_correccion()
 						if progreso_xr:
@@ -3560,11 +3729,9 @@ func _evaluar_paso_punto_bajo(punta_ganchillo: Vector3) -> void:
 
 		PasoPuntoBajo.PRIMERA_LAZADA:
 			if not (tension_ok and gancho_ok):
-				_reiniciar_vuelta_lazada()
-				hilo_xr.actualizar_progreso_lazada_pb(0.0)
 				return
 			var laz1_ok: bool = _evaluar_vuelta_lazada(punta_ganchillo)
-			var prog_laz1: float = clampf(absf(angulo_lazada_cadeneta) / ANGULO_LAZADA_CADENETA, 0.0, 1.0)
+			var prog_laz1: float = progreso_vuelta
 			hilo_xr.actualizar_progreso_lazada_pb(1.0 if laz1_ok else prog_laz1)
 			if laz1_ok:
 				_limpiar_correccion()
@@ -3582,6 +3749,9 @@ func _evaluar_paso_punto_bajo(punta_ganchillo: Vector3) -> void:
 			if not gancho_ok:
 				_disparar_correccion("sin_ganchillo", "Sujeta el ganchillo mientras sacas el primer lazo")
 				return
+			if not agarre_firme:
+				_corregir_si_toca("No sueltes el tejido mientras jalas", "suelta_tejido")
+				return
 			var dist_sal: float = _medir_jalon_atras(punta_ganchillo, pos_inicio_jalon_pb)
 			hilo_xr.actualizar_jalon_pb(dist_sal / DISTANCIA_JALON_CADENETA)
 			if dist_sal >= DISTANCIA_JALON_CADENETA:
@@ -3597,11 +3767,9 @@ func _evaluar_paso_punto_bajo(punta_ganchillo: Vector3) -> void:
 
 		PasoPuntoBajo.SEGUNDA_LAZADA:
 			if not (tension_ok and gancho_ok):
-				_reiniciar_vuelta_lazada()
-				hilo_xr.actualizar_progreso_lazada_pb(0.0)
 				return
 			var laz2_ok: bool = _evaluar_vuelta_lazada(punta_ganchillo)
-			var prog_laz2: float = clampf(absf(angulo_lazada_cadeneta) / ANGULO_LAZADA_CADENETA, 0.0, 1.0)
+			var prog_laz2: float = progreso_vuelta
 			hilo_xr.actualizar_progreso_lazada_pb(1.0 if laz2_ok else prog_laz2)
 			if laz2_ok:
 				_limpiar_correccion()
@@ -3617,6 +3785,9 @@ func _evaluar_paso_punto_bajo(punta_ganchillo: Vector3) -> void:
 
 		PasoPuntoBajo.CERRAR_PUNTOS:
 			if not gancho_ok:
+				return
+			if not agarre_firme:
+				_corregir_si_toca("No sueltes el tejido mientras jalas", "suelta_tejido")
 				return
 			var dist_cierre: float = _medir_jalon_atras(punta_ganchillo, pos_inicio_jalon_pb)
 			hilo_xr.actualizar_jalon_pb(dist_cierre / DISTANCIA_JALON_CADENETA)
@@ -3667,6 +3838,18 @@ func _evaluar_paso_punto_bajo(punta_ganchillo: Vector3) -> void:
 				_actualizar_ui_paso()
 
 
+func _ganchillo_atraviesa_eslabon(punta_ganchillo: Vector3, centro: Vector3) -> bool:
+	# El metal pasa por el agujero y la punta asoma por detrás de la cadena; estar cerca no cuenta.
+	var mango: Vector3 = ganchillo.to_global(Vector3(0.0, -0.010, 0.0))
+	var eje: Vector3 = (punta_ganchillo - mango).normalized()
+	var cerca: Vector3 = Geometry3D.get_closest_point_to_segment(centro, mango, punta_ganchillo)
+	return (
+		cerca.distance_to(centro) <= TOLERANCIA_AGUJERO_CADENA
+		and (punta_ganchillo - centro).dot(eje) >= PASADA_AGUJERO_CADENA
+		and punta_ganchillo.z < centro.z
+	)
+
+
 func _medir_jalon_atras(punta_ganchillo: Vector3, pos_inicio: Vector3) -> float:
 	var vec_jalon: Vector3 = punta_ganchillo - pos_inicio
 	var dir_atras: Vector3 = -ganchillo.global_transform.basis.y.normalized()
@@ -3674,40 +3857,59 @@ func _medir_jalon_atras(punta_ganchillo: Vector3, pos_inicio: Vector3) -> float:
 
 
 func _reiniciar_vuelta_lazada() -> void:
-	angulo_lazada_cadeneta = 0.0
-	vec_lazada_anterior = Vector3.ZERO
-	pos_ancla_lazada = Vector3.ZERO
-	recorrido_zona_lazada = 0.0
-	pos_lazada_zona_prev = Vector3.ZERO
+	lazada_vista_debajo = false
+	tiempo_lazada_encima = 0.0
+	progreso_vuelta = 0.0
+
+
+func _marco_lazada() -> Dictionary:
+	# Vista de quien teje: hacia dónde va la hebra desde el ganchillo, qué lado es "encima" de ella y qué es "detrás".
+	var seg: Array[Vector3] = hilo_xr.obtener_segmento_hebra_cadeneta_global()
+	var hebra: Vector3 = (seg[0] - seg[1]).normalized()
+	var cam := get_viewport().get_camera_3d()
+	var detras: Vector3 = seg[1] - cam.global_position if cam else Vector3.FORWARD
+	detras = (detras - hebra * detras.dot(hebra)).normalized()
+	var encima: Vector3 = hebra.cross(detras).normalized()
+	if encima.y < 0.0:
+		encima = -encima
+	return {"origen": seg[1], "hebra": hebra, "detras": detras, "encima": encima}
 
 
 func _evaluar_vuelta_lazada(punta_ganchillo: Vector3) -> bool:
-	var seg: Array[Vector3] = hilo_xr.obtener_segmento_hebra_cadeneta_global()
-	var p_hebra: Vector3 = seg[0]
-	if pos_ancla_lazada == Vector3.ZERO:
-		pos_ancla_lazada = seg[1]
-	var puente: Vector3 = p_hebra.lerp(pos_ancla_lazada, 0.50)
-	var vec_hebra: Vector3 = p_hebra - pos_ancla_lazada
-	if vec_hebra.length_squared() < 0.0020:
+	# Lazada real: la punta empieza por debajo de la hebra, pasa por detrás y sale por encima.
+	# Así la hebra queda montada sobre el ganchillo, lista para jalarla.
+	var m: Dictionary = _marco_lazada()
+	var rel: Vector3 = punta_ganchillo - (m["origen"] as Vector3)
+	var lado: float = rel.dot(m["encima"])
+	var fondo: float = rel.dot(m["detras"])
+	if lado <= LAZADA_LADO_DEBAJO:
+		lazada_lado_min = minf(lazada_lado_min, lado) if lazada_vista_debajo else lado
+		lazada_vista_debajo = true
+	if not lazada_vista_debajo:
+		progreso_vuelta = 0.0
+		tiempo_punta_alta += get_process_delta_time()
+		if tiempo_punta_alta >= 2.0:
+			tiempo_punta_alta = 0.0
+			_corregir_nudo_ya("Baja primero la punta, por debajo de la hebra", "lazada_desde_arriba")
 		return false
-	var eje_hebra: Vector3 = vec_hebra.normalized()
-	var rel: Vector3 = punta_ganchillo - puente
-
-	if rel.length() > 0.24:
-		_reiniciar_vuelta_lazada()
+	tiempo_punta_alta = 0.0
+	# Se mide cuánto subió la punta desde su punto más bajo: así vale para manos grandes y pequeñas.
+	var meta: float = maxf(LAZADA_LADO_ENCIMA, lazada_lado_min + LAZADA_SUBIDA)
+	progreso_vuelta = clampf(inverse_lerp(lazada_lado_min, meta, lado), 0.0, 1.0)
+	if lado < meta:
+		tiempo_lazada_encima = 0.0
 		return false
-
-	# Requiere rodear deliberadamente la hebra tensa (~90 grados) sin dispararse por temblor.
-	var perp: Vector3 = rel - eje_hebra * rel.dot(eje_hebra)
-	if rel.length() <= 0.15 and perp.length() >= 0.018:
-		if vec_lazada_anterior != Vector3.ZERO:
-			var d_ang: float = vec_lazada_anterior.signed_angle_to(perp, eje_hebra)
-			angulo_lazada_cadeneta += clampf(d_ang, -0.45, 0.45)
-			if absf(angulo_lazada_cadeneta) >= ANGULO_LAZADA_CADENETA:
-				_reiniciar_vuelta_lazada()
-				return true
-		vec_lazada_anterior = perp
-	return false
+	if fondo < LAZADA_FONDO_MIN:
+		# Cruzó por delante: la hebra queda detrás del ganchillo y no se engancha.
+		lazada_vista_debajo = false
+		progreso_vuelta = 0.0
+		_corregir_nudo_ya("Pasa la punta por detrás de la hebra, no por delante", "lazada_por_delante")
+		return false
+	tiempo_lazada_encima += get_process_delta_time()
+	if tiempo_lazada_encima < 0.10:
+		return false
+	_reiniciar_vuelta_lazada()
+	return true
 
 
 func _continuar_a_nudo() -> void:
@@ -3734,6 +3936,7 @@ func _continuar_a_cadeneta() -> void:
 	enhebrado_indice_ok = false
 	altura_enganche_izq = -1.0
 	pausa_post_enganche = 0.0
+	_iniciar_agarre_tejer()
 	aviso_repeticion_dicho = false
 	tiempo_postura_estable = 0.0
 	_reiniciar_vuelta_lazada()
@@ -3761,6 +3964,7 @@ func _continuar_a_punto_bajo() -> void:
 		enhebrado_indice_ok = false
 		altura_enganche_izq = -1.0
 		cooldown_enhebrado_dedo = 0.0
+		_iniciar_agarre_tejer()
 	aviso_repeticion_dicho = false
 	_reiniciar_vuelta_lazada()
 	if progreso_xr:
@@ -3834,6 +4038,7 @@ func _reiniciar_leccion() -> void:
 			hilo_xr.reiniciar()
 	elif leccion_activa == LeccionActiva.PUNTO_BAJO:
 		paso_punto_bajo = PasoPuntoBajo.ENHEBRAR_DEDOS
+		_iniciar_agarre_tejer()
 		enhebrado_menique_ok = false
 		enhebrado_anular_ok = false
 		enhebrado_indice_ok = false
@@ -3844,6 +4049,7 @@ func _reiniciar_leccion() -> void:
 			hilo_xr.iniciar_modo_punto_bajo(ganchillo, _obtener_total_puntos_bajos())
 	elif leccion_activa == LeccionActiva.CADENETA:
 		paso_cadeneta = PasoCadeneta.ENHEBRAR_DEDOS
+		_iniciar_agarre_tejer()
 		enhebrado_menique_ok = false
 		enhebrado_anular_ok = false
 		enhebrado_indice_ok = false
@@ -4118,35 +4324,26 @@ func _animar_guia_enganche_izq() -> void:
 		punto_guia_animado.visible = false
 		return
 
-	# En Cadeneta y Punto Bajo: primero guía el agarre de la lana en mano izquierda, luego el ganchillo en derecha.
-	var p_extremo_guia: Vector3 = hilo_xr.obtener_segmento_hebra_cadeneta_global()[1]
-	var centro_hebra: Vector3 = ovillo.global_position.lerp(p_extremo_guia, 0.50)
-	if not enhebrado_indice_ok:
-		punto_guia_animado.visible = false
-		if not enhebrado_anular_ok:
-			aro_guia.visible = true
-			aro_guia.global_position = centro_hebra
-			aro_guia.rotation = Vector3.ZERO
-			var pulso_aro: float = 0.72 + sin(tiempo_anim * 5.5) * 0.14
-			aro_guia.scale = Vector3(pulso_aro, pulso_aro, pulso_aro)
-			var origen_izq: Vector3 = mano_izq.get("menique", centro_hebra + Vector3(-0.08, -0.04, 0.08))
-			if not mano_izq.get("disponible", false) or origen_izq == Vector3.ZERO:
-				origen_izq = centro_hebra + Vector3(-0.08, -0.04, 0.08)
-			_actualizar_trayectoria_guia([origen_izq, centro_hebra], 0.0)
-		else:
-			var base_ind: Vector3 = mano_izq.get("punta_indice", centro_hebra)
-			_actualizar_trayectoria_guia([base_ind, base_ind + Vector3(0.0, 0.065, 0.0)], 0.0)
-		return
-
-	var gancho_ok_e: bool = mano_der["agarrando"] == "ganchillo"
+	# Agarre para tejer. Azul: lo que se mueve. Amarillo: a dónde va. Verde: así está bien.
 	_ocultar_trayectoria_guia()
-	if not gancho_ok_e:
-		punto_guia_animado.visible = true
-		var pulso_g: float = 1.0 + sin(tiempo_anim * 5.0) * 0.25
-		punto_guia_animado.global_position = ganchillo.to_global(Vector3(0.0, -0.035, 0.0))
-		punto_guia_animado.scale = Vector3(pulso_g, pulso_g, pulso_g)
-	else:
-		punto_guia_animado.visible = false
+	punto_guia_animado.visible = false
+	if paso_agarre_tejer == 0:
+		if mano_der["agarrando"] != "ganchillo":
+			punto_guia_animado.visible = true
+			punto_guia_animado.global_position = ganchillo.to_global(Vector3(0.0, Y_ZONA_PLANA, 0.0)) + Vector3(0.0, 0.032, 0.0)
+			punto_guia_animado.scale = Vector3.ONE * (0.5 + sin(tiempo_anim * 5.0) * 0.12)
+		return
+	if not mano_izq["disponible"]:
+		return
+	match paso_agarre_tejer:
+		1:
+			_poner_puntos_guia_nudo(_punto_puno_izq(), _punto_cercano_hebra(_punto_puno_izq()))
+		2:
+			var yema: Vector3 = mano_izq["indice_tip"]
+			var linea: Vector3 = Geometry3D.get_closest_point_to_segment(yema, _punto_puno_izq(), ganchillo.to_global(Vector3(0.0, 0.042, 0.0)))
+			_poner_puntos_guia_nudo(yema, linea + Vector3(0.0, 0.045 if indice_visto_debajo else -0.018, 0.0))
+		3:
+			_poner_puntos_guia_nudo(_punto_pellizco_medio(), hilo_xr.obtener_base_tejido_global())
 
 
 func _animar_guias_movimiento() -> void:
@@ -4182,8 +4379,8 @@ func _mostrar_guia_postura_o_lazada(fase: float, tension_ok: bool, gancho_ok: bo
 	if not tension_ok:
 		aro_guia.visible = false
 		var pulso_h: float = 1.0 + sin(tiempo_anim * 5.0) * 0.25
-		punto_guia_animado.global_position = hilo_xr.obtener_punta_global() + Vector3(0.0, 0.05 * fase, 0.0)
-		punto_guia_animado.scale = Vector3(pulso_h, pulso_h, pulso_h)
+		punto_guia_animado.global_position = _punto_pellizco_medio()
+		punto_guia_animado.scale = Vector3(pulso_h, pulso_h, pulso_h) * 0.5
 	elif not gancho_ok:
 		aro_guia.visible = false
 		var pulso_g: float = 1.0 + sin(tiempo_anim * 5.0) * 0.25
@@ -4201,6 +4398,19 @@ func _mostrar_guia_postura_o_lazada(fase: float, tension_ok: bool, gancho_ok: bo
 		punto_guia_animado.scale = Vector3(0.55, 0.55, 0.55)
 
 
+func _guiar_lazada(avance: float) -> void:
+	# Recorrido de la punta: por debajo de la hebra, por detrás y arriba.
+	var m: Dictionary = _marco_lazada()
+	var base: Vector3 = (m["origen"] as Vector3) + (m["hebra"] as Vector3) * 0.028
+	var ruta: Array[Vector3] = [
+		base - (m["encima"] as Vector3) * 0.022,
+		base - (m["encima"] as Vector3) * 0.010 + (m["detras"] as Vector3) * 0.014,
+		base + (m["encima"] as Vector3) * 0.010 + (m["detras"] as Vector3) * 0.014,
+		base + (m["encima"] as Vector3) * 0.024,
+	]
+	_actualizar_trayectoria_guia(ruta, avance)
+
+
 func _mostrar_guia_jalon(pos_origen: Vector3, fase: float, distancia: float) -> void:
 	punto_guia_animado.visible = true
 	var dir_atras: Vector3 = -ganchillo.global_transform.basis.y.normalized() * distancia
@@ -4210,7 +4420,7 @@ func _mostrar_guia_jalon(pos_origen: Vector3, fase: float, distancia: float) -> 
 
 func _animar_guias_cadeneta(fase: float) -> void:
 	aro_guia.visible = false
-	var tension_ok: bool = hilo_xr.tension_cadeneta_activa()
+	var tension_ok: bool = _tejido_sujeto()
 	var gancho_ok: bool = mano_der["agarrando"] == "ganchillo"
 
 	match paso_cadeneta:
@@ -4222,15 +4432,7 @@ func _animar_guias_cadeneta(fase: float) -> void:
 				_mostrar_guia_postura_o_lazada(fase, tension_ok, gancho_ok)
 			else:
 				punto_guia_animado.visible = false
-				var seg: Array[Vector3] = hilo_xr.obtener_segmento_hebra_cadeneta_global()
-				var puente: Vector3 = seg[0].lerp(seg[1], 0.50)
-				var ruta_laz: Array[Vector3] = [
-					puente + Vector3(0.012, -0.032, 0.024),
-					puente + Vector3(-0.008, -0.022, -0.020),
-					puente + Vector3(-0.012, 0.018, -0.024),
-					puente + Vector3(0.010, 0.022, 0.018),
-				]
-				_actualizar_trayectoria_guia(ruta_laz, hilo_xr.progreso_lazada_cadeneta)
+				_guiar_lazada(hilo_xr.progreso_lazada_cadeneta)
 		PasoCadeneta.PASAR_LAZADA:
 			punto_guia_animado.visible = false
 			var dir_atras: Vector3 = -ganchillo.global_transform.basis.y.normalized() * DISTANCIA_JALON_CADENETA
@@ -4242,7 +4444,7 @@ func _animar_guias_cadeneta(fase: float) -> void:
 
 func _animar_guias_punto_bajo(fase: float) -> void:
 	aro_guia.visible = false
-	var tension_ok: bool = hilo_xr.tension_cadeneta_activa()
+	var tension_ok: bool = _tejido_sujeto()
 	var gancho_ok: bool = mano_der["agarrando"] == "ganchillo"
 
 	match paso_punto_bajo:
@@ -4269,15 +4471,7 @@ func _animar_guias_punto_bajo(fase: float) -> void:
 				_mostrar_guia_postura_o_lazada(fase, tension_ok, gancho_ok)
 			else:
 				punto_guia_animado.visible = false
-				var seg: Array[Vector3] = hilo_xr.obtener_segmento_hebra_cadeneta_global()
-				var puente: Vector3 = seg[0].lerp(seg[1], 0.50)
-				var ruta_laz_pb: Array[Vector3] = [
-					puente + Vector3(0.012, -0.032, 0.024),
-					puente + Vector3(-0.008, -0.022, -0.020),
-					puente + Vector3(-0.012, 0.018, -0.024),
-					puente + Vector3(0.010, 0.022, 0.018),
-				]
-				_actualizar_trayectoria_guia(ruta_laz_pb, hilo_xr.progreso_lazada_pb)
+				_guiar_lazada(hilo_xr.progreso_lazada_pb)
 		PasoPuntoBajo.SACAR_PRIMER_LAZO, PasoPuntoBajo.CERRAR_PUNTOS:
 			punto_guia_animado.visible = false
 			var origen_jal: Vector3 = pos_inicio_jalon_pb
@@ -4338,14 +4532,18 @@ func _calcular_progreso_actual() -> float:
 		}
 		var base_pb: float = float(hilo_xr.cantidad_puntos_bajos if hilo_xr else 0)
 		var sub_pb: float = float(pesos_pb.get(paso_punto_bajo, 0.0))
-		return clampf((base_pb + sub_pb) / float(TOTAL_PUNTOS_BAJOS), 0.0, 1.0)
+		if paso_punto_bajo == PasoPuntoBajo.ENHEBRAR_DEDOS:
+			return float(paso_agarre_tejer) * 0.05
+		return 0.20 + 0.80 * clampf((base_pb + sub_pb) / float(_obtener_total_puntos_bajos()), 0.0, 1.0)
 
 	if leccion_activa == LeccionActiva.CADENETA:
 		if paso_cadeneta == PasoCadeneta.COMPLETADO:
 			return 1.0
 		var base_cad: float = float(hilo_xr.cantidad_cadenetas if hilo_xr else 0)
 		var sub_paso: float = 0.5 if paso_cadeneta == PasoCadeneta.PASAR_LAZADA else 0.0
-		return clampf((base_cad + sub_paso) / float(TOTAL_ESLABONES_CADENETA), 0.0, 1.0)
+		if paso_cadeneta == PasoCadeneta.ENHEBRAR_DEDOS:
+			return float(paso_agarre_tejer) * 0.05
+		return 0.20 + 0.80 * clampf((base_cad + sub_paso) / float(_obtener_total_cadenetas()), 0.0, 1.0)
 
 	if paso_actual == PasoLeccion.COMPLETADO:
 		return 1.0
@@ -4576,9 +4774,9 @@ func _aplicar_color_material(
 
 func _mensaje_faltante_postura(prefijo: String, tension_ok: bool, gancho_ok: bool) -> String:
 	if not tension_ok and not gancho_ok:
-		return "%s: Postura lista\nEleva tu índice izquierdo (la lana corre sobre él) y toma el ganchillo (der.)" % prefijo
+		return "%s: Vuelve a tu agarre\nToma el ganchillo y pellizca el tejido con pulgar y medio" % prefijo
 	if not tension_ok:
-		return "%s: Tensa con tu índice izquierdo\nEleva tu mano izquierda con el índice extendido (no pinces la lana)" % prefijo
+		return "%s: Sujeta el tejido\nPellízcalo con pulgar y medio, y estira el índice para tensar" % prefijo
 	if not gancho_ok:
 		return "%s: Toma el ganchillo\nSujeta el mango por la parte plana con tu mano derecha" % prefijo
 	return ""
@@ -4691,31 +4889,28 @@ func _actualizar_mensaje_general() -> void:
 		var total_pb_act: int = _obtener_total_puntos_bajos()
 		var num_pb: int = mini((hilo_xr.cantidad_puntos_bajos if hilo_xr else 0) + 1, total_pb_act)
 		var prefijo_pb: String = ("Reto Hilera - P. Bajo (%d/%d - %d%%)" if modo_reto_hilera else "Punto Bajo (%d/%d - %d%%)") % [num_pb, total_pb_act, pct]
-		var tension_ok: bool = hilo_xr.tension_cadeneta_activa()
+		var tension_ok: bool = _tejido_sujeto()
 		var gancho_ok: bool = mano_der["agarrando"] == "ganchillo"
 		match paso_punto_bajo:
 			PasoPuntoBajo.ENHEBRAR_DEDOS:
-				if not enhebrado_indice_ok:
-					texto = "%s: Paso 1 - Sujeta la lana\nAcerca tu mano izquierda a la hebra y levanta tu dedo índice para tensarla" % prefijo_pb
-				elif not gancho_ok:
-					texto = "%s: Paso 2 - Ahora toma el ganchillo\nSujeta el mango verde con tu mano derecha para empezar" % prefijo_pb
-				else:
-					texto = "%s: ¡Listo para tejer el punto bajo!" % prefijo_pb
+				texto = _texto_agarre_tejer()
 			PasoPuntoBajo.ENTRAR_ESLABON:
 				if not gancho_ok:
 					texto = "%s [1 orificio]: Toma el ganchillo\nSujeta el mango del ganchillo con tu mano derecha" % prefijo_pb
+				elif not tension_ok:
+					texto = _mensaje_faltante_postura(prefijo_pb, tension_ok, gancho_ok)
 				else:
 					texto = "%s [Paso 1/5]: Mete por la cadena\nIntroduce la punta del gancho de frente por el aro celeste" % prefijo_pb
 			PasoPuntoBajo.PRIMERA_LAZADA:
 				texto = _mensaje_faltante_postura(prefijo_pb, tension_ok, gancho_ok)
 				if texto.is_empty():
-					texto = "%s [Paso 2/5]: Toma lazada detrás ✓\nRodea la hebra tensa con la punta detrás de la cadena" % prefijo_pb
+					texto = "%s [Paso 2/5]: Toma lazada detrás ✓\nPasa la punta por debajo de la hebra y súbela por detrás" % prefijo_pb
 			PasoPuntoBajo.SACAR_PRIMER_LAZO:
 				texto = "%s [Paso 3/5]: Jala por la cadena\nSaca el hilo hacia adelante (quedarán 2 orificios en gancho)" % prefijo_pb
 			PasoPuntoBajo.SEGUNDA_LAZADA:
 				texto = _mensaje_faltante_postura(prefijo_pb, tension_ok, gancho_ok)
 				if texto.is_empty():
-					texto = "%s [Paso 4/5 - 2 orificios]: Toma lazada de nuevo\nRodea otra vez la hebra tensa con la punta del gancho" % prefijo_pb
+					texto = "%s [Paso 4/5 - 2 orificios]: Toma lazada de nuevo\nOtra vez: por debajo de la hebra y arriba por detrás" % prefijo_pb
 			PasoPuntoBajo.CERRAR_PUNTOS:
 				texto = "%s [Paso 5/5 - 2 orificios]: Pasa por los 2 orificios\nJala hacia atrás atravesando los 2 orificios que quedan" % prefijo_pb
 			PasoPuntoBajo.COMPLETADO:
@@ -4728,20 +4923,15 @@ func _actualizar_mensaje_general() -> void:
 		var total_cad_act: int = _obtener_total_cadenetas()
 		var num_punto: int = mini((hilo_xr.cantidad_cadenetas if hilo_xr else 0) + 1, total_cad_act)
 		var prefijo_cad: String = ("Reto Hilera - Cadeneta (%d/%d - %d%%)" if modo_reto_hilera else "Cadeneta (%d/%d - %d%%)") % [num_punto, total_cad_act, pct]
-		var tension_ok: bool = hilo_xr.tension_cadeneta_activa()
+		var tension_ok: bool = _tejido_sujeto()
 		var gancho_ok: bool = mano_der["agarrando"] == "ganchillo"
 		match paso_cadeneta:
 			PasoCadeneta.ENHEBRAR_DEDOS:
-				if not enhebrado_indice_ok:
-					texto = "%s: Paso 1 - Sujeta la lana\nAcerca tu mano izquierda a la hebra y levanta tu dedo índice para tensarla" % prefijo_cad
-				elif not gancho_ok:
-					texto = "%s: Paso 2 - Ahora toma el ganchillo\nSujeta el mango verde con tu mano derecha para empezar" % prefijo_cad
-				else:
-					texto = "%s: ¡Hebra tensa y lista!\nMantén firme para tejer la cadeneta..." % prefijo_cad
+				texto = _texto_agarre_tejer()
 			PasoCadeneta.TOMAR_LAZADA:
 				texto = _mensaje_faltante_postura(prefijo_cad, tension_ok, gancho_ok)
 				if texto.is_empty():
-					texto = "%s: Lazada (Yarn Over)\nRodea la hebra tensa pasando la punta del gancho por debajo" % prefijo_cad
+					texto = "%s: Lazada (Yarn Over)\nPasa la punta por debajo de la hebra y súbela por detrás" % prefijo_cad
 			PasoCadeneta.PASAR_LAZADA:
 				texto = "%s: Pasa la lazada\nJala el ganchillo hacia atrás atravesando el lazo anterior" % prefijo_cad
 			PasoCadeneta.COMPLETADO:

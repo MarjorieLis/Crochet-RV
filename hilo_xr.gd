@@ -33,6 +33,7 @@ const RADIO_VUELTA_DEDO: float = 0.0115    # lana pegada a la yema del índice
 const RADIO_LAZO_NUDO: float = 0.019
 const DIST_HEBRA_TRAS_LAZO: float = 0.020  # la hebra del ovillo pasa justo detrás del lazo
 const PUNTOS_LAZO: int = 24
+const SEPARACION_PELLIZCO_PB: float = 0.030
 const CAIDA_HEBRAS := Vector3(-0.015, -0.095, 0.0)
 
 var estado_hilo: EstadoHilo = EstadoHilo.LIBRE
@@ -88,6 +89,11 @@ var progreso_jalon_pb: float = 0.0
 var punto_tension_local: Vector3 = Vector3.ZERO
 var usando_tension_manual: bool = false
 var tiene_dedos_izq: bool = false
+# Agarre para tejer: 0 nada, 1 hebra dentro del puño, 2 también sobre el índice, 3 el tejido pellizcado con pulgar y medio.
+var fase_agarre_tejer: int = 0
+var puno_izq_local: Vector3 = Vector3.ZERO
+var pellizco_izq_local: Vector3 = Vector3.ZERO
+var eslabon_visible_pb: float = 0.0
 var enhebrado_menique_fijo: bool = false
 var enhebrado_anular_fijo: bool = false
 var enhebrado_indice_fijo: bool = false
@@ -258,6 +264,7 @@ func reiniciar() -> void:
 	angulo_dedo_acumulado = 0.0
 	vec_dedo_anterior = Vector3.ZERO
 	tiene_dedos_izq = false
+	fase_agarre_tejer = 0
 	enhebrado_menique_fijo = false
 	enhebrado_anular_fijo = false
 	enhebrado_indice_fijo = false
@@ -553,6 +560,7 @@ func soltar_trabajo_en_mesa() -> void:
 	arrastrando = false
 	usando_tension_manual = false
 	tiene_dedos_izq = false
+	fase_agarre_tejer = 0
 	ganchillo_objetivo = null
 	if punta_visual:
 		punta_visual.visible = false
@@ -699,44 +707,41 @@ func _aplicar_ruta_enhebrado() -> void:
 		puntos[i] = ruta[idx].lerp(ruta[idx + 1], frac)
 
 
-func actualizar_mano_izquierda_tejer(
-	pos_indice_mundo: Vector3,
-	pos_anular_mundo: Vector3,
-	activa: bool,
-	pos_menique_mundo: Vector3 = Vector3.ZERO,
-	pos_pulgar_mundo: Vector3 = Vector3.ZERO,
-	pos_palma_mundo: Vector3 = Vector3.ZERO
-) -> void:
-	var prev_activa: bool = tiene_dedos_izq
-	tiene_dedos_izq = activa
-	if not activa or pos_indice_mundo == Vector3.ZERO:
-		return
-	var nuevo_ind: Vector3 = _sanitizar_punto_trabajo(to_local(pos_indice_mundo))
-	var nuevo_anu: Vector3 = _sanitizar_punto_trabajo(to_local(pos_anular_mundo)) if pos_anular_mundo != Vector3.ZERO else nuevo_ind
-	var nuevo_men: Vector3 = _sanitizar_punto_trabajo(to_local(pos_menique_mundo)) if pos_menique_mundo != Vector3.ZERO else nuevo_anu
-	var movido: bool = (
-		not prev_activa
-		or nuevo_ind.distance_squared_to(pos_indice_izq_local) > 0.000004
-		or nuevo_anu.distance_squared_to(pos_anular_izq_local) > 0.000004
-		or nuevo_men.distance_squared_to(pos_menique_izq_local) > 0.000004
-	)
-	pos_indice_izq_local = nuevo_ind
-	pos_anular_izq_local = nuevo_anu
-	pos_menique_izq_local = nuevo_men
-	pos_palma_izq_local = (
-		_sanitizar_punto_trabajo(to_local(pos_palma_mundo))
-		if pos_palma_mundo != Vector3.ZERO
-		else pos_anular_izq_local
-	)
-	pos_pulgar_izq_local = (
-		_sanitizar_punto_trabajo(to_local(pos_pulgar_mundo))
-		if pos_pulgar_mundo != Vector3.ZERO
-		else pos_indice_izq_local + Vector3(0.0, -0.045, 0.02)
-	)
-	if movido and estado_hilo in [EstadoHilo.CADENETA, EstadoHilo.PUNTO_BAJO]:
-		if punta_visual:
-			punta_visual.visible = false
-		_malla_sucia = true
+func actualizar_agarre_tejer(fase: int, puno_mundo: Vector3, indice_mundo: Vector3, pellizco_mundo: Vector3) -> void:
+	fase_agarre_tejer = fase
+	tiene_dedos_izq = fase >= 2
+	puno_izq_local = _sanitizar_punto_trabajo(to_local(puno_mundo))
+	pos_indice_izq_local = _sanitizar_punto_trabajo(to_local(indice_mundo))
+	pellizco_izq_local = _sanitizar_punto_trabajo(to_local(pellizco_mundo))
+	# Al terminar un punto, la cadena se corre poco a poco para dejar el siguiente junto a los dedos.
+	eslabon_visible_pb = lerpf(eslabon_visible_pb, float(_indice_eslabon_objetivo_pb()), 0.12)
+	_malla_sucia = true
+
+
+func soltar_agarre_tejer() -> void:
+	fase_agarre_tejer = 0
+	tiene_dedos_izq = false
+
+
+func obtener_hebra_para_agarrar_global() -> Array[Vector3]:
+	# Tramo de lana que la mano izquierda puede tomar: del ovillo (o del puño) al ganchillo.
+	var fin: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, Y_CUELLO_GANCHO, 0.0))) if ganchillo_objetivo else _calcular_ancla_ovillo()
+	if fase_agarre_tejer >= 1:
+		return [to_global(puno_izq_local), to_global(fin)]
+	var libre: Array[Vector3] = _construir_hebra_trabajo(fin)
+	var salida: Array[Vector3] = []
+	for p in libre:
+		salida.append(to_global(p))
+	return salida
+
+
+func obtener_base_tejido_global() -> Vector3:
+	# Dónde se pellizca: el nudo, o la cadena al lado del punto que toca.
+	if ganchillo_objetivo == null:
+		return global_position
+	if estado_hilo == EstadoHilo.PUNTO_BAJO:
+		return obtener_posicion_eslabon_pb_global() - global_transform.basis.x * SEPARACION_PELLIZCO_PB
+	return ganchillo_objetivo.to_global(Vector3(0.0, Y_CUELLO_GANCHO, 0.0)) + Vector3(-0.004, -0.026, 0.0)
 
 
 func enganchar_con_ganchillo(nodo_ganchillo: Node3D) -> void:
@@ -1016,6 +1021,7 @@ func mostrar_demo_cadeneta(fase: float, nodo_ganchillo: Node3D) -> void:
 
 	ganchillo_objetivo = nodo_ganchillo
 	estado_hilo = EstadoHilo.CADENETA
+	soltar_agarre_tejer()
 	usando_tension_manual = true
 	punto_tension_local = Vector3(-0.14, 1.02, -1.62)
 	cantidad_cadenetas = 2 if fase >= 0.72 else 1
@@ -1064,17 +1070,15 @@ func _obtener_punto_hebra_cadeneta_local() -> Vector3:
 
 func _construir_hebra_trabajo(destino_trabajo: Vector3) -> Array[Vector3]:
 	var ancla: Vector3 = _calcular_ancla_ovillo()
-	if tiene_dedos_izq:
-		# La lana sube desde el ovillo con caída natural y pasa directamente por el ojal del anillo guía-hilo sobre el índice izquierdo.
-		var p_anillo: Vector3 = pos_indice_izq_local + Vector3(0.0, 0.016, 0.004)
-		var caida: Vector3 = ancla.lerp(p_anillo, 0.48)
-		caida.y = maxf(ALTURA_SUPERFICIE_MESA, caida.y - 0.055)
-		return [
-			ancla,
-			caida,
-			p_anillo,
-			destino_trabajo,
-		]
+	if fase_agarre_tejer >= 1:
+		# Como en la vida real: ovillo, puño (meñique y anular), por encima del índice y al ganchillo.
+		var baja: Vector3 = ancla.lerp(puno_izq_local, 0.5)
+		baja.y = maxf(ALTURA_SUPERFICIE_MESA, baja.y - 0.045)
+		var camino: Array[Vector3] = [ancla, baja, puno_izq_local]
+		if fase_agarre_tejer >= 2:
+			camino.append(pos_indice_izq_local)
+		camino.append(destino_trabajo)
+		return camino
 	var p_hebra: Vector3 = _obtener_punto_hebra_cadeneta_local()
 	var caida_libre: Vector3 = ancla.lerp(p_hebra, 0.5)
 	caida_libre.y = maxf(ALTURA_SUPERFICIE_MESA, caida_libre.y - 0.045)
@@ -1149,29 +1153,37 @@ func _reconstruir_cadeneta() -> void:
 		lazo_activo.append(centro_desliz + (eje_x * cos(ang) + eje_z * sin(ang)) * radio_desliz)
 	puntos = lazo_activo
 
-	# 3. Trenza de cadenetas en "V" creciendo hacia el pulgar izquierdo.
-	var dir_cadena: Vector3 = Vector3(-0.85, -0.52, 0.0).normalized()
-	if tiene_dedos_izq and pos_pulgar_izq_local.distance_to(centro) > 0.015:
-		dir_cadena = (pos_pulgar_izq_local - centro).normalized().lerp(Vector3(-0.7, -0.7, 0.0).normalized(), 0.25).normalized()
-	var ancho_cad: Vector3 = dir_cadena.cross(Vector3.FORWARD)
-	if ancho_cad.length_squared() < 0.001:
-		ancho_cad = eje_x
-	else:
-		ancho_cad = ancho_cad.normalized()
-	var prof_cad: Vector3 = ancho_cad.cross(dir_cadena).normalized()
-
+	# 3. Trenza de cadenetas en "V": baja del ganchillo a los dedos que la pellizcan y lo que sobra cuelga debajo.
+	var sujeta: Vector3 = pellizco_izq_local if fase_agarre_tejer >= 3 else centro + Vector3(-0.004, -0.026, 0.0)
+	var hacia: Vector3 = sujeta - centro
+	var largo: float = maxf(hacia.length(), 0.012)
+	var dir_cadena: Vector3 = hacia.normalized() if hacia.length() > 0.004 else Vector3.DOWN
+	var en_trenza := func(d: float) -> Vector3:
+		return centro + dir_cadena * d if d <= largo else centro + dir_cadena * largo + Vector3.DOWN * (d - largo)
 	for k in range(cantidad_cadenetas):
-		var centro_eslabon: Vector3 = centro + dir_cadena * (0.016 + float(k) * 0.018)
-		tramos_extra.append(_crear_eslabon_v(centro_eslabon, dir_cadena, ancho_cad, prof_cad, 0.0125, 0.0068))
+		var d_esl: float = 0.016 + float(k) * 0.018
+		var dir_esl: Vector3 = dir_cadena if d_esl <= largo else Vector3.DOWN
+		var ancho_cad: Vector3 = dir_esl.cross(Vector3.FORWARD)
+		ancho_cad = ancho_cad.normalized() if ancho_cad.length() > 0.03 else eje_x
+		tramos_extra.append(_crear_eslabon_v(en_trenza.call(d_esl), dir_esl, ancho_cad, ancho_cad.cross(dir_esl).normalized(), 0.0125, 0.0068))
 
-	# Colita corta y natural al final de la cadeneta (nudo inicial).
-	var base_cola: Vector3 = centro + dir_cadena * (0.012 + float(cantidad_cadenetas) * 0.018)
-	var cola: Array[Vector3] = [
-		base_cola,
-		base_cola + dir_cadena * 0.022 + Vector3(0.0, -0.014, 0.006),
-		base_cola + dir_cadena * 0.036 + Vector3(0.0, -0.034, 0.010),
-	]
-	tramos_extra.append(cola)
+	# Nudo inicial y colita al final de la trenza.
+	var d_nudo: float = 0.016 + float(cantidad_cadenetas) * 0.018
+	var nudo: Vector3 = en_trenza.call(d_nudo)
+	var dir_nudo: Vector3 = dir_cadena if d_nudo <= largo else Vector3.DOWN
+	var u: Vector3 = dir_nudo.cross(Vector3.FORWARD)
+	u = u.normalized() if u.length() > 0.03 else eje_x
+	var v: Vector3 = dir_nudo.cross(u).normalized()
+	var bolita: Array[Vector3] = [en_trenza.call(maxf(0.0, d_nudo - 0.012))]
+	for i in range(17):
+		var t: float = float(i) / 16.0
+		bolita.append(nudo + (u * cos(t * TAU * 2.0) + v * sin(t * TAU * 2.0)) * 0.0042 + dir_nudo * (t - 0.5) * 0.007)
+	tramos_extra.append(bolita)
+	tramos_extra.append([
+		nudo,
+		en_trenza.call(d_nudo + 0.018) + Vector3(0.0, -0.004, 0.0),
+		en_trenza.call(d_nudo + 0.018) + Vector3(0.006, -0.040, 0.006),
+	])
 
 
 func iniciar_modo_punto_bajo(nodo_ganchillo: Node3D, total_pb: int = 2) -> void:
@@ -1181,6 +1193,7 @@ func iniciar_modo_punto_bajo(nodo_ganchillo: Node3D, total_pb: int = 2) -> void:
 	tramos_hebra_activa.clear()
 	cantidad_puntos_bajos = 0
 	total_puntos_bajos_objetivo = maxi(2, total_pb)
+	eslabon_visible_pb = float(_indice_eslabon_objetivo_pb())
 	ultimo_pb_base_renderizado = -1
 	lazos_en_ganchillo = 1
 	lazada_en_ganchillo = false
@@ -1196,18 +1209,26 @@ func iniciar_modo_punto_bajo(nodo_ganchillo: Node3D, total_pb: int = 2) -> void:
 	_actualizar_malla()
 
 
+func _indice_eslabon_objetivo_pb() -> int:
+	var ultimo: int = maxi(3, total_puntos_bajos_objetivo + 1) - 2
+	return clampi(ultimo - cantidad_puntos_bajos, 0, ultimo)
+
+
 func _obtener_centros_eslabones_pb() -> Array[Vector3]:
 	var n_esl: int = maxi(3, total_puntos_bajos_objetivo + 1)
 	var paso_x: float = 0.028 if n_esl <= 3 else 0.022
-	var centro_cad: Vector3 = (
-		pos_indice_izq_local + Vector3(0.068, -0.028, 0.010)
-		if tiene_dedos_izq
-		else Vector3(-0.018, 0.94, -1.50)
-	)
-	var mitad: float = float(n_esl - 1) * 0.5
 	var salida: Array[Vector3] = []
+	if usando_tension_manual or ganchillo_objetivo == null:
+		# Demostración: la cadena queda quieta en un sitio fijo.
+		for k in range(n_esl):
+			salida.append(Vector3(-0.018, 0.94, -1.50) + Vector3((float(k) - float(n_esl - 1) * 0.5) * paso_x, 0.0, 0.0))
+		return salida
+	# El punto que toca queda siempre justo a la derecha de los dedos que pellizcan la cadena.
+	var trabajo: Vector3 = pellizco_izq_local + Vector3(SEPARACION_PELLIZCO_PB, 0.0, 0.0)
+	if fase_agarre_tejer < 3:
+		trabajo = to_local(ganchillo_objetivo.to_global(Vector3(0.0, Y_CUELLO_GANCHO, 0.0))) + Vector3(-0.024, -0.036, 0.0)
 	for k in range(n_esl):
-		salida.append(centro_cad + Vector3((float(k) - mitad) * paso_x, 0.0, 0.0))
+		salida.append(trabajo + Vector3((float(k) - eslabon_visible_pb) * paso_x, 0.0, 0.0))
 	return salida
 
 
@@ -1221,8 +1242,7 @@ func _crear_ovalo_eslabon(centro_esl: Vector3, radio_x: float, radio_y: float) -
 
 func obtener_posicion_eslabon_pb_global() -> Vector3:
 	var eslabones: Array[Vector3] = _obtener_centros_eslabones_pb()
-	var idx: int = clampi((eslabones.size() - 2) - cantidad_puntos_bajos, 0, eslabones.size() - 2)
-	return to_global(eslabones[idx])
+	return to_global(eslabones[_indice_eslabon_objetivo_pb()])
 
 
 func entrar_eslabon_pb() -> void:
@@ -1290,6 +1310,7 @@ func mostrar_demo_punto_bajo(fase: float, nodo_ganchillo: Node3D) -> void:
 
 	ganchillo_objetivo = nodo_ganchillo
 	estado_hilo = EstadoHilo.PUNTO_BAJO
+	soltar_agarre_tejer()
 	usando_tension_manual = true
 	punto_tension_local = Vector3(-0.12, 1.01, -1.58)
 	cantidad_puntos_bajos = 1 if fase >= 0.92 else 0
@@ -1641,8 +1662,8 @@ func _actualizar_malla() -> void:
 
 	if punta_visual:
 		if estado_hilo in [EstadoHilo.CADENETA, EstadoHilo.PUNTO_BAJO]:
-			punta_visual.visible = not tiene_dedos_izq
-			punta_visual.position = _obtener_punto_hebra_cadeneta_local()
+			# Aquí la lana no se toma por una punta: se sujeta con los dedos.
+			punta_visual.visible = false
 		else:
 			punta_visual.position = puntos[puntos.size() - 1]
 
