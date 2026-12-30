@@ -67,6 +67,7 @@ static func aplicar_apariencia_ganchillo(ganchillo: MeshInstance3D) -> void:
 
 	# Ganchillo ergonómico a escala real (~15.5 cm): mango siliconado verde pastel + vástago metálico fino.
 	var color_mango := Color(0.56, 0.78, 0.44, 1.0)
+	var color_plano := Color(0.74, 0.90, 0.62, 1.0)
 	var color_virola := Color(0.76, 0.86, 0.66, 1.0)
 	var color_metal := Color(0.86, 0.89, 0.93, 1.0)
 
@@ -75,12 +76,15 @@ static func aplicar_apariencia_ganchillo(ganchillo: MeshInstance3D) -> void:
 		[Vector3(0.0, -0.085, 0.0), 0.0018, color_mango],
 		[Vector3(0.0, -0.081, 0.0), 0.0052, color_mango],
 		[Vector3(0.0, -0.062, 0.0), 0.0062, color_mango],
-		[Vector3(0.0, -0.032, 0.0), 0.0064, color_mango],
-		[Vector3(0.0, -0.010, 0.0), 0.0052, color_mango],
+		[Vector3(0.0, -0.036, 0.0), 0.0064, color_mango],
+		[Vector3(0.0, -0.031, 0.0), 0.0066, color_plano],
+		[Vector3(0.0, -0.020, 0.0), 0.0066, color_plano],
+		[Vector3(0.0, -0.009, 0.0), 0.0062, color_plano],
+		[Vector3(0.0, -0.005, 0.0), 0.0050, color_mango],
 		[Vector3(0.0, 0.002, 0.0), 0.0044, color_virola],
 		[Vector3(0.0, 0.008, 0.0), 0.0036, color_virola],
 	]
-	_agregar_tubo_curvo(st, perfil_mango, 16)
+	_agregar_tubo_curvo(st, perfil_mango, 24, Vector2(-0.032, -0.008))
 
 	# 2. Vástago metálico fino (y: +0.008 a +0.052)
 	var perfil_vastago: Array = [
@@ -123,7 +127,8 @@ static func crear_textura_hebra() -> Dictionary:
 	return _crear_textura_lana(128)
 
 
-static func _agregar_tubo_curvo(st: SurfaceTool, perfil: Array, segmentos: int) -> void:
+# "plano" (y mínima, y máxima): tramo con dos caras planas en ±Z, donde apoyan pulgar e índice.
+static func _agregar_tubo_curvo(st: SurfaceTool, perfil: Array, segmentos: int, plano: Vector2 = Vector2.ZERO) -> void:
 	if perfil.size() < 2:
 		return
 
@@ -160,6 +165,8 @@ static func _agregar_tubo_curvo(st: SurfaceTool, perfil: Array, segmentos: int) 
 			var u: float = float(j) / float(segmentos)
 			var ang: float = u * TAU
 			var dir: Vector3 = normal * cos(ang) + binormal * sin(ang)
+			if plano != Vector2.ZERO and pos.y >= plano.x and pos.y <= plano.y:
+				dir.z = clampf(dir.z, -0.55, 0.55)
 			anillo.append([pos + dir * radio, Vector2(u, v), color])
 		anillos.append(anillo)
 

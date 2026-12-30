@@ -59,7 +59,7 @@ flowchart TD
 ### Elementos del taller 3D
 - **Estación de trabajo:** mesa de madera (`table.glb`) con tapete mate de bajo reflejo, canasta tejida (`woven-basket-round.glb`) con mini ovillos decorativos y lámpara de escritorio con iluminación cálida.
 - **Ovillo interactivo:** ubicado al alcance del usuario sentado, con **4 colores seleccionables** en tiempo real (*Lila*, *Celeste*, *Coral* y *Menta*).
-- **Ganchillo ergonómico 3D:** modelado a escala real con mango verde ergonómico y punta metálica curva; al sujetarlo con la mano derecha adopta automáticamente una pose tipo lápiz suavizada con tiempo de gracia (`0.48 s`) ante breves pérdidas de tracking.
+- **Ganchillo ergonómico 3D:** modelado a escala real con mango verde ergonómico y punta metálica curva; al sujetarlo con la mano derecha adopta automáticamente una pose por la parte plana, como lápiz o como cuchillo, suavizada con tiempo de gracia (`0.48 s`) ante breves pérdidas de tracking.
 - **Anillo guía-hilo:** aro virtual sobre el dedo índice izquierdo (dorado en espera, verde al enganchar la lana) que facilita guiar y tensar la hebra en RV sin fricción física real.
 
 ### Paneles e interfaz inmersiva
@@ -84,7 +84,7 @@ flowchart LR
 ```
 
 ### Etapa 0 — Postura y agarre
-1. **Tomar el ganchillo:** sujetar el mango verde con la mano derecha en postura tipo lápiz (guía ilustrada Paso 1 + etiqueta `Toma aquí ↓`).
+1. **Tomar el ganchillo:** sujetar el mango verde con la mano derecha por la parte plana, como lápiz o como cuchillo (guía ilustrada Paso 1 + etiqueta `Toma aquí ↓`).
 2. **Enganchar la hebra:** llevar el anillo dorado del índice izquierdo hacia el aro brillante sobre la lana tendida siguiendo la ruta de puntos (guía Paso 2 + etiqueta `Toca aquí ↓`).
 3. **Tensar con el índice izquierdo:** tras una pausa de confirmación (`1.05 s`) en la que el anillo se torna verde y la lana pasa por su centro, levantar el índice y sostener la tensión `1.10 s` (guía Paso 3 + etiqueta `Sube ↑`).
 
