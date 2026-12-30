@@ -698,9 +698,9 @@ func _crear_elementos_ui_3d() -> void:
 	estacion.add_child(pieza_recompensa)
 
 	# Aros guía de enhebrado sobre la mano izquierda (meñique, anular e índice).
-	aro_enhebrado_1 = _crear_aro_enhebrado(Color(0.24, 0.78, 1.0, 0.88))
-	aro_enhebrado_2 = _crear_aro_enhebrado(Color(1.0, 0.80, 0.25, 0.88))
-	aro_enhebrado_3 = _crear_aro_enhebrado(Color(0.28, 0.92, 0.86, 0.88))
+	aro_enhebrado_1 = _crear_aro_enhebrado(Color(0.24, 0.78, 1.0, 0.88), "1")
+	aro_enhebrado_2 = _crear_aro_enhebrado(Color(1.0, 0.80, 0.25, 0.88), "2")
+	aro_enhebrado_3 = _crear_aro_enhebrado(Color(0.28, 0.92, 0.86, 0.88), "3")
 
 	_crear_anillo_guiahilo()
 	_crear_mascota_ovillin()
@@ -784,7 +784,22 @@ func _actualizar_anillo_guiahilo() -> void:
 			material_anillo_guiahilo.emission = Color(0.75, 0.55, 0.12, 1.0) * (0.45 + sin(tiempo_anim * 5.0) * 0.25)
 
 
-func _crear_aro_enhebrado(color: Color) -> MeshInstance3D:
+func _actualizar_feedback_aro_enhebrado(aro: MeshInstance3D, color_base: Color, progreso: float) -> void:
+	if not aro:
+		return
+	var p: float = clampf(progreso, 0.0, 1.0)
+	var esc: float = lerpf(1.0, 1.38, p)
+	aro.scale = Vector3.ONE * esc
+	if aro.material_override is StandardMaterial3D:
+		var mat := aro.material_override as StandardMaterial3D
+		var col_ok := Color(0.20, 0.95, 0.42, 0.98)
+		var col := color_base.lerp(col_ok, p)
+		mat.albedo_color = col
+		mat.emission = col
+		mat.emission_energy_multiplier = lerpf(0.8, 2.2, p)
+
+
+func _crear_aro_enhebrado(color: Color, numero: String = "") -> MeshInstance3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -798,6 +813,17 @@ func _crear_aro_enhebrado(color: Color) -> MeshInstance3D:
 	aro.mesh = torus
 	aro.material_override = mat
 	aro.visible = false
+	if not numero.is_empty():
+		var lbl := Label3D.new()
+		lbl.text = numero
+		lbl.position = Vector3(0.0, 0.042, 0.0)
+		lbl.font_size = 34
+		lbl.pixel_size = 0.0012
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.modulate = Color(1.0, 1.0, 1.0, 1.0)
+		lbl.outline_size = 6
+		lbl.outline_modulate = Color(0.05, 0.08, 0.14, 1.0)
+		aro.add_child(lbl)
 	estacion.add_child(aro)
 	return aro
 
@@ -2251,16 +2277,19 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 				aro_enhebrado_1.global_position = gap_men_anu
 			if hilo_en_der and punta_hilo.distance_to(gap_men_anu) <= 0.042:
 				tiempo_enhebrado_dedo += delta
+				_actualizar_feedback_aro_enhebrado(aro_enhebrado_1, Color(0.24, 0.78, 1.0, 0.88), tiempo_enhebrado_dedo / 0.65)
 				if tiempo_enhebrado_dedo >= 0.65:
 					tiempo_enhebrado_dedo = 0.0
 					cooldown_enhebrado_dedo = 0.75
 					enhebrado_menique_ok = true
+					_actualizar_feedback_aro_enhebrado(aro_enhebrado_1, Color(0.24, 0.78, 1.0, 0.88), 0.0)
 					hilo_xr.actualizar_guia_enhebrado(true, false, false, p_men, p_anu, p_ind, p_pal, p_med, p_med_p, p_pul)
 					if sonido_xr:
 						sonido_xr.reproducir_paso()
 					_actualizar_ui_paso()
 			else:
 				tiempo_enhebrado_dedo = maxf(0.0, tiempo_enhebrado_dedo - delta)
+				_actualizar_feedback_aro_enhebrado(aro_enhebrado_1, Color(0.24, 0.78, 1.0, 0.88), tiempo_enhebrado_dedo / 0.65)
 			return false
 
 		# Fase 2 - Paso 2: mano derecha cruza la lana sobre el anular y el dedo medio izquierdo.
@@ -2271,16 +2300,19 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 				aro_enhebrado_2.global_position = sobre_anu_med
 			if hilo_en_der and punta_hilo.distance_to(sobre_anu_med) <= 0.042:
 				tiempo_enhebrado_dedo += delta
+				_actualizar_feedback_aro_enhebrado(aro_enhebrado_2, Color(1.0, 0.80, 0.25, 0.88), tiempo_enhebrado_dedo / 0.65)
 				if tiempo_enhebrado_dedo >= 0.65:
 					tiempo_enhebrado_dedo = 0.0
 					cooldown_enhebrado_dedo = 0.75
 					enhebrado_anular_ok = true
+					_actualizar_feedback_aro_enhebrado(aro_enhebrado_2, Color(1.0, 0.80, 0.25, 0.88), 0.0)
 					hilo_xr.actualizar_guia_enhebrado(true, true, false, p_men, p_anu, p_ind, p_pal, p_med, p_med_p, p_pul)
 					if sonido_xr:
 						sonido_xr.reproducir_paso()
 					_actualizar_ui_paso()
 			else:
 				tiempo_enhebrado_dedo = maxf(0.0, tiempo_enhebrado_dedo - delta)
+				_actualizar_feedback_aro_enhebrado(aro_enhebrado_2, Color(1.0, 0.80, 0.25, 0.88), tiempo_enhebrado_dedo / 0.65)
 			return false
 
 		# Fase 2 - Paso 3: mano derecha pasa la lana detrás del índice izquierdo levantado.
@@ -2291,10 +2323,12 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 				aro_enhebrado_3.global_position = p_ind
 			if hilo_en_der and punta_hilo.distance_to(p_ind) <= 0.045:
 				tiempo_enhebrado_dedo += delta
+				_actualizar_feedback_aro_enhebrado(aro_enhebrado_3, Color(0.28, 0.92, 0.86, 0.88), tiempo_enhebrado_dedo / 0.65)
 				if tiempo_enhebrado_dedo >= 0.65:
 					tiempo_enhebrado_dedo = 0.0
 					cooldown_enhebrado_dedo = 0.75
 					enhebrado_indice_ok = true
+					_actualizar_feedback_aro_enhebrado(aro_enhebrado_3, Color(0.28, 0.92, 0.86, 0.88), 0.0)
 					_soltar_objeto_si_agarrado("hilo")
 					hilo_xr.actualizar_guia_enhebrado(true, true, true, p_men, p_anu, p_ind, p_pal, p_med, p_med_p, p_pul)
 					if sonido_xr:
@@ -2302,6 +2336,7 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 					_actualizar_ui_paso()
 			else:
 				tiempo_enhebrado_dedo = maxf(0.0, tiempo_enhebrado_dedo - delta)
+				_actualizar_feedback_aro_enhebrado(aro_enhebrado_3, Color(0.28, 0.92, 0.86, 0.88), tiempo_enhebrado_dedo / 0.65)
 			return false
 
 		# Cierre de Fase 2: mantener la lana tensada sobre el índice levantado un segundo.
@@ -3503,7 +3538,7 @@ func _actualizar_mensaje_general() -> void:
 			texto = "¡Excelente postura! (100%)\nGanaste tu primera recompensa en la bandeja"
 		else:
 			if not fase_ganchillo_postura_ok:
-				texto = "Postura - Fase 1: Toma el ganchillo\nSujeta y levanta el mango verde tipo lápiz con tu mano derecha un segundo"
+				texto = "Postura - Fase 1: Toma el ganchillo\nSujeta y levanta el mango verde como lápiz o como cuchillo, como te sea más cómodo"
 			elif not enhebrado_menique_ok:
 				texto = "Postura - Fase 2 (1/3): Entre meñique y anular\nCon tu mano der., toma la lana y pásala entre meñique y anular izquierdo"
 			elif not enhebrado_anular_ok:

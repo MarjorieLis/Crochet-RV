@@ -20,7 +20,7 @@ if (-not (Test-Path $dir)) {
 
 $guion = [ordered]@{
     "bienvenida"        = "¡Hola! Bienvenido a Crochet RV. Soy Ovillín, tu guía virtual. Aprenderás postura, nudo deslizado, cadeneta, punto bajo y tu primera hilera completa."
-    "postura_ganchillo" = "Postura, fase 1: toma el ganchillo. Sujeta y levanta el mango verde tipo lápiz con tu mano derecha un segundo."
+    "postura_ganchillo" = "Postura, fase 1: toma el ganchillo. Sujeta y levanta el mango verde como lápiz o como cuchillo, como te sea más cómodo."
     "postura_menique"   = "Postura, fase 2, paso 1 de 3: entre meñique y anular. Con tu mano derecha, toma la lana y pásala entre el meñique y el anular izquierdo."
     "postura_anular"    = "Postura, fase 2, paso 2 de 3: sobre anular y medio. Sin soltar la lana, crúzala por la palma sobre el anular y el dedo medio."
     "postura_tensar"    = "Postura, fase 2, paso 3 de 3: detrás del índice levantado. Lleva la lana por detrás de tu dedo índice izquierdo levantado."
