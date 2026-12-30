@@ -6,22 +6,27 @@ const DemoManosXR = preload("res://demo_manos_xr.gd")
 const HiloXR = preload("res://hilo_xr.gd")
 
 const ESCALA: float = 0.70
-const CENTRO_VENTANA := Vector3(0.50, 1.085, -1.40)
+const CENTRO_VENTANA := Vector3(0.44, 1.085, -1.42)
 const CENTRO_ESCENA := Vector3(-0.005, 0.985, -1.46)
-const PAUSA_FINAL: float = 0.9
+# Las partes sin movimiento se recortan: si las manitas se quedan quietas parece que se colgó.
+const CUADROS_QUIETOS_MAX: int = 5
+const CUADROS_PAUSA_FINAL: int = 8
 const REFRESCO: float = 1.0 / 24.0
 
 var escena: Node3D
-var ovillito: MeshInstance3D
+var ancla_lana: Node3D
 var hilo: Node3D
 var gancho: Node3D
 var manos: Node3D
 var marco: MeshInstance3D
 var clave_actual: String = ""
-var reloj: float = 0.0
 var espera: float = 0.0
 # Cuadros ya dibujados de este paso: la primera vuelta los crea y las siguientes solo los repiten.
-var cuadros: Dictionary = {}
+var cuadros: Array = []
+var completo: bool = false
+var indice: int = 0
+var avance: float = 0.0
+var quietos: int = 0
 
 
 func preparar(ganchillo_real: Node3D, zona_plana: Node3D) -> void:
@@ -44,16 +49,11 @@ func preparar(ganchillo_real: Node3D, zona_plana: Node3D) -> void:
 	escena.position = -CENTRO_ESCENA * ESCALA + Vector3(0.0, 0.012, 0.0)
 	add_child(escena)
 
-	# Un ovillo pequeño del que sale la lana de la ventanita (hilo_xr lo busca por este nombre).
-	ovillito = MeshInstance3D.new()
-	ovillito.name = "OvilloLila"
-	ovillito.position = Vector3(-0.225, 0.945, -1.545)
-	var bola := SphereMesh.new()
-	bola.radius = 0.030
-	bola.height = 0.060
-	ovillito.mesh = bola
-	ovillito.material_override = StandardMaterial3D.new()
-	escena.add_child(ovillito)
+	# De aquí sale la lana de la ventanita (hilo_xr lo busca por este nombre).
+	ancla_lana = Node3D.new()
+	ancla_lana.name = "OvilloLila"
+	ancla_lana.position = Vector3(-0.225, 0.945, -1.545)
+	escena.add_child(ancla_lana)
 
 	hilo = Node3D.new()
 	hilo.set_script(HiloXR)
@@ -87,32 +87,57 @@ func _panel(tamano: Vector2, color: Color, fondo: float) -> MeshInstance3D:
 
 func cambiar_color(color: Color) -> void:
 	hilo.cambiar_color_lana(color)
-	(ovillito.material_override as StandardMaterial3D).albedo_color = color
 
 
 func mostrar(clave: String, leccion: String, tramo: Vector2, duracion_total: float, va_bien: bool, delta: float) -> void:
 	# tramo: parte de la demostración completa (de 0 a 1) que corresponde a este paso.
 	if clave != clave_actual:
 		clave_actual = clave
-		reloj = 0.0
 		espera = REFRESCO
 		cuadros.clear()
+		completo = false
+		indice = 0
+		avance = 0.0
+		quietos = 0
 	visible = true
 	(marco.material_override as StandardMaterial3D).albedo_color = Color(0.22, 0.78, 0.42) if va_bien else Color(0.20, 0.52, 0.86)
-	reloj += delta
 	espera += delta
 	if espera < REFRESCO:
 		return
 	espera = 0.0
-	var duracion: float = maxf(2.4, (tramo.y - tramo.x) * duracion_total)
-	var u: float = minf(fmod(reloj, duracion + PAUSA_FINAL) / duracion, 0.998)
-	var total: int = maxi(1, int(duracion / REFRESCO))
-	var cuadro: int = int(u * float(total))
-	if cuadros.has(cuadro):
-		_repetir(cuadros[cuadro])
+	if completo:
+		indice = (indice + 1) % (cuadros.size() + CUADROS_PAUSA_FINAL)
+		_repetir(cuadros[mini(indice, cuadros.size() - 1)])
 		return
-	manos.call(leccion, lerpf(tramo.x, tramo.y, u), hilo, gancho)
-	cuadros[cuadro] = _guardar()
+
+	var paso: float = REFRESCO / maxf(2.4, (tramo.y - tramo.x) * duracion_total)
+	manos.call(leccion, lerpf(tramo.x, tramo.y, minf(avance, 0.998)), hilo, gancho)
+	# Solo se ve lo que se usa en este paso.
+	var solo_ganchillo: bool = leccion == "postura" and tramo.x < 0.44
+	gancho.visible = solo_ganchillo or not (leccion == "postura" or (leccion == "nudo" and tramo.y <= 0.41))
+	for malla in _mallas_hilo():
+		malla.visible = malla.mesh != null and not solo_ganchillo
+	var cuadro: Dictionary = _guardar()
+	quietos = 0 if cuadros.is_empty() or _se_mueve(cuadros[-1], cuadro) else quietos + 1
+	if quietos <= CUADROS_QUIETOS_MAX:
+		cuadros.append(cuadro)
+		avance += paso
+	else:
+		avance += paso * 4.0
+	if avance >= 1.0:
+		completo = true
+		indice = cuadros.size() - 1
+
+
+func _se_mueve(antes: Dictionary, ahora: Dictionary) -> bool:
+	if (antes["gancho"] as Transform3D).origin.distance_to((ahora["gancho"] as Transform3D).origin) > 0.0006:
+		return true
+	if (antes["gancho"] as Transform3D).basis.y.distance_to((ahora["gancho"] as Transform3D).basis.y) > 0.010:
+		return true
+	for i in range(mini(antes["dedos"].size(), ahora["dedos"].size())):
+		if (antes["dedos"][i][1] as Transform3D).origin.distance_to((ahora["dedos"][i][1] as Transform3D).origin) > 0.0006:
+			return true
+	return false
 
 
 func _mallas_hilo() -> Array:
