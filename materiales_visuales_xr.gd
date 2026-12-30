@@ -344,3 +344,29 @@ static func actualizar_color_pieza_recompensa(raiz: Node3D, color_lana: Color) -
 	var pieza := raiz.get_node_or_null("MallaTejida") as MeshInstance3D
 	if pieza and pieza.material_override is StandardMaterial3D:
 		(pieza.material_override as StandardMaterial3D).albedo_color = color_lana
+
+
+# Rectángulo de esquinas redondas mirando hacia +Z, con un poco de grosor.
+static func crear_panel_redondeado(tamano: Vector3, radio: float) -> ArrayMesh:
+	var r: float = minf(radio, minf(tamano.x, tamano.y) * 0.5)
+	var borde := PackedVector2Array()
+	for esquina in range(4):
+		var centro := Vector2(tamano.x * 0.5 - r, tamano.y * 0.5 - r)
+		centro *= [Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1), Vector2(1, -1)][esquina]
+		for k in range(7):
+			var ang: float = PI * 0.5 * (float(esquina) + float(k) / 6.0)
+			borde.append(centro + Vector2(cos(ang), sin(ang)) * r)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var z: float = tamano.z * 0.5
+	for i in range(borde.size()):
+		var a: Vector2 = borde[i]
+		var b: Vector2 = borde[(i + 1) % borde.size()]
+		st.set_normal(Vector3.BACK)
+		for v in [Vector3(0, 0, z), Vector3(b.x, b.y, z), Vector3(a.x, a.y, z)]:
+			st.add_vertex(v)
+		var lado: Vector2 = (a + b).normalized()
+		st.set_normal(Vector3(lado.x, lado.y, 0.0))
+		for v in [Vector3(a.x, a.y, z), Vector3(b.x, b.y, z), Vector3(b.x, b.y, -z), Vector3(a.x, a.y, z), Vector3(b.x, b.y, -z), Vector3(a.x, a.y, -z)]:
+			st.add_vertex(v)
+	return st.commit()

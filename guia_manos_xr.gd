@@ -4,6 +4,7 @@ extends Node3D
 
 const DemoManosXR = preload("res://demo_manos_xr.gd")
 const HiloXR = preload("res://hilo_xr.gd")
+const MaterialesVisualesXR = preload("res://materiales_visuales_xr.gd")
 
 const ESCALA: float = 0.70
 const CENTRO_VENTANA := Vector3(0.44, 1.085, -1.42)
@@ -33,14 +34,14 @@ func preparar(ganchillo_real: Node3D, zona_plana: Node3D) -> void:
 	position = CENTRO_VENTANA
 	rotation = Vector3(-0.12, -0.42, 0.0)
 
-	marco = _panel(Vector2(0.300, 0.246), Color(0.20, 0.52, 0.86), -0.077)
-	_panel(Vector2(0.286, 0.232), Color(0.93, 0.95, 0.99), -0.075)
+	marco = _panel(Vector2(0.312, 0.256), Color(0.55, 0.42, 0.80), -0.077)
+	_panel(Vector2(0.296, 0.240), Color(1.0, 0.98, 0.94), -0.075)
 	var titulo := Label3D.new()
 	titulo.text = "Así se hace"
 	titulo.font_size = 40
 	titulo.pixel_size = 0.00052
 	titulo.outline_size = 0
-	titulo.modulate = Color(0.12, 0.22, 0.42)
+	titulo.modulate = Color(0.36, 0.22, 0.58)
 	titulo.position = Vector3(0.0, 0.099, -0.072)
 	add_child(titulo)
 
@@ -72,13 +73,11 @@ func preparar(ganchillo_real: Node3D, zona_plana: Node3D) -> void:
 
 
 func _panel(tamano: Vector2, color: Color, fondo: float) -> MeshInstance3D:
-	var malla := QuadMesh.new()
-	malla.size = tamano
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var panel := MeshInstance3D.new()
-	panel.mesh = malla
+	panel.mesh = MaterialesVisualesXR.crear_panel_redondeado(Vector3(tamano.x, tamano.y, 0.002), 0.026)
 	panel.material_override = mat
 	panel.position = Vector3(0.0, 0.0, fondo)
 	add_child(panel)
@@ -100,7 +99,7 @@ func mostrar(clave: String, leccion: String, tramo: Vector2, duracion_total: flo
 		avance = 0.0
 		quietos = 0
 	visible = true
-	(marco.material_override as StandardMaterial3D).albedo_color = Color(0.22, 0.78, 0.42) if va_bien else Color(0.20, 0.52, 0.86)
+	(marco.material_override as StandardMaterial3D).albedo_color = Color(0.22, 0.78, 0.42) if va_bien else Color(0.55, 0.42, 0.80)
 	espera += delta
 	if espera < REFRESCO:
 		return
