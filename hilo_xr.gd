@@ -708,10 +708,10 @@ func _aplicar_ruta_enhebrado() -> void:
 
 	var punta_actual: Vector3 = puntos[puntos.size() - 1]
 	if enhebrado_indice_fijo and not arrastrando:
-		# Cae hacia adelante frente a la palma, sostenida entre el pulgar y el dedo medio.
-		var pinza_trabajo: Vector3 = _limitar_sobre_mesa(pos_pulgar_izq_local.lerp(pos_medio_punta_izq_local, 0.50) + normal_palma * 0.012)
-		var cola_frente: Vector3 = _limitar_sobre_mesa(pinza_trabajo + Vector3(0.035, -0.055, 0.012))
-		ruta.append(pinza_trabajo)
+		# Pasa por encima del índice y cae por delante de la palma, por el lado del pulgar.
+		var frente_ind: Vector3 = _limitar_sobre_mesa(tope_ind + normal_palma * 0.022)
+		var cola_frente: Vector3 = _limitar_sobre_mesa(frente_ind + normal_palma * 0.010 + Vector3(0.0, -0.075, 0.0))
+		ruta.append(frente_ind)
 		ruta.append(cola_frente)
 		if punta_visual:
 			punta_visual.visible = false

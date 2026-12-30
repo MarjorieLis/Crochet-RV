@@ -90,8 +90,10 @@ const COOLDOWN_BOTONES: float = 0.85
 # Constantes de validación real del agarre de lana (mano izquierda, Postura Fase 2)
 const PALMA_DOT_MIN: float = 0.45
 const TIEMPO_PREPARA_MANO: float = 0.60
-const DIST_PINZA_TEJIDO_MAX: float = 0.035
-const TIEMPO_PINZA_TEJIDO: float = 0.80
+# Un dedo cuenta como doblado si la yema no queda mucho más lejos de la muñeca que su articulación media (extendido: cerca de 1.4).
+const FACTOR_DEDO_DOBLADO: float = 1.10
+const FACTOR_PULGAR_ABIERTO: float = 0.55
+const TIEMPO_SUJETA_LANA: float = 0.80
 const GRACIA_TRACKING_PERDIDO: float = 0.60
 const TIEMPO_ERROR_CORRECCION: float = 1.50
 const COOLDOWN_CORRECCION: float = 6.00
@@ -1070,7 +1072,7 @@ func _cargar_voces_ovillin() -> void:
 	voces_ovillin.clear()
 	var claves: Array[String] = [
 		"bienvenida", "postura_ganchillo", "postura_prepara", "postura_menique", "postura_anular", "postura_anillo", "postura_tensar", "postura_mantener", "postura_sosten",
-		"corr_gira_palma", "corr_levanta_indice", "corr_detras_indice", "corr_junta_pulgar_medio", "corr_desde_atras",
+		"corr_gira_palma", "corr_levanta_indice", "corr_detras_indice", "corr_baja_dedos", "corr_abre_pulgar", "corr_desde_atras",
 		"enhebra_cadena", "toma_ganchillo",
 		"nudo_estirar", "nudo_lazo", "nudo_meter", "nudo_enganchar", "nudo_sacar", "nudo_ajustar",
 		"cadeneta_lazada", "cadeneta_pasar",
@@ -1103,7 +1105,7 @@ func _resolver_clave_voz_ovillin(limpio: String) -> String:
 		if t.contains("cadeneta"):
 			return "demo_cadeneta"
 		return "demo_nudo"
-	if t.contains("sostén el tejido") or t.contains("sosten el tejido"):
+	if t.contains("sujeta la lana con tres dedos"):
 		return "postura_sosten"
 	if t.contains("gira la palma hacia ti"):
 		return "corr_gira_palma"
@@ -1111,8 +1113,10 @@ func _resolver_clave_voz_ovillin(limpio: String) -> String:
 		return "corr_levanta_indice"
 	if t.contains("por detrás del índice, no por delante"):
 		return "corr_detras_indice"
-	if t.contains("junta el pulgar y el dedo medio"):
-		return "corr_junta_pulgar_medio"
+	if t.contains("baja meñique, anular y medio"):
+		return "corr_baja_dedos"
+	if t.contains("abre el pulgar"):
+		return "corr_abre_pulgar"
 	if t.contains("desde atrás, entre meñique y anular"):
 		return "corr_desde_atras"
 	if t.contains("postura - fase 1"):
@@ -1388,11 +1392,9 @@ func _crear_guia_visual_postura() -> void:
 	add_child(etiqueta_objetivo_3d)
 
 
-func _altura_yemas_izq(respaldo: float) -> float:
-	var alto: float = respaldo
-	for clave in ["indice_tip", "medio_tip", "anular_tip", "menique_tip"]:
-		alto = maxf(alto, float(mano_izq.get(clave, Vector3(0.0, respaldo, 0.0)).y))
-	return alto
+func _pos_etiqueta_mano_izq(respaldo: Vector3) -> Vector3:
+	# Debajo de la muñeca: no tapa los dedos ni el texto de Ovillín.
+	return mano_izq.get("muneca", respaldo) + Vector3(0.0, -0.045, 0.0)
 
 
 func _actualizar_guia_visual_postura() -> void:
@@ -1435,22 +1437,22 @@ func _actualizar_guia_visual_postura() -> void:
 			var p_aro1_e: Vector3 = pos_aro_1_compartida if pos_aro_1_compartida != Vector3.ZERO else mano_izq.get("menique", ovillo.global_position)
 			etiqueta_objetivo_3d.text = "1. Desde atrás entre meñique y anular"
 			etiqueta_objetivo_3d.modulate = Color(0.45, 0.94, 1.0, 1.0)
-			etiqueta_objetivo_3d.global_position = Vector3(p_aro1_e.x, _altura_yemas_izq(p_aro1_e.y) + 0.050 + bob, p_aro1_e.z)
+			etiqueta_objetivo_3d.global_position = _pos_etiqueta_mano_izq(p_aro1_e) + Vector3(0.0, bob, 0.0)
 	elif subpaso == 2:
 		var p_aro2_e: Vector3 = pos_aro_2_compartida if pos_aro_2_compartida != Vector3.ZERO else mano_izq.get("anular_punta", ovillo.global_position)
 		etiqueta_objetivo_3d.text = "2. Por delante: anular → medio"
 		etiqueta_objetivo_3d.modulate = Color(0.45, 0.94, 1.0, 1.0)
-		etiqueta_objetivo_3d.global_position = Vector3(p_aro2_e.x, _altura_yemas_izq(p_aro2_e.y) + 0.050 + bob, p_aro2_e.z)
+		etiqueta_objetivo_3d.global_position = _pos_etiqueta_mano_izq(p_aro2_e) + Vector3(0.0, bob, 0.0)
 	elif subpaso == 3:
 		var p_aro3_e: Vector3 = pos_aro_3_compartida if pos_aro_3_compartida != Vector3.ZERO else mano_izq.get("punta_indice", ovillo.global_position)
 		etiqueta_objetivo_3d.text = "3. Detrás y encima del índice ↑"
 		etiqueta_objetivo_3d.modulate = Color(0.52, 0.98, 0.68, 1.0)
-		etiqueta_objetivo_3d.global_position = Vector3(p_aro3_e.x, _altura_yemas_izq(p_aro3_e.y) + 0.050 + bob, p_aro3_e.z)
+		etiqueta_objetivo_3d.global_position = _pos_etiqueta_mano_izq(p_aro3_e) + Vector3(0.0, bob, 0.0)
 	else:
 		var p_pinza_e: Vector3 = mano_izq.get("punta_pulgar", ovillo.global_position).lerp(mano_izq.get("medio_tip", ovillo.global_position), 0.50)
-		etiqueta_objetivo_3d.text = "Junta pulgar y medio ✓"
+		etiqueta_objetivo_3d.text = "4. Dobla tres dedos, índice y pulgar en L"
 		etiqueta_objetivo_3d.modulate = Color(0.42, 1.0, 0.62, 1.0)
-		etiqueta_objetivo_3d.global_position = Vector3(p_pinza_e.x, _altura_yemas_izq(p_pinza_e.y) + 0.050 + bob, p_pinza_e.z)
+		etiqueta_objetivo_3d.global_position = _pos_etiqueta_mano_izq(p_pinza_e) + Vector3(0.0, bob, 0.0)
 
 
 func _desbloquear_recompensa(clave_etapa: String) -> void:
@@ -2414,6 +2416,10 @@ func _evaluar_paso_leccion(delta: float) -> void:
 					_continuar_a_cadeneta()
 
 
+func _dedo_doblado(muneca: Vector3, inter: Vector3, tip: Vector3) -> bool:
+	return tip.distance_to(muneca) <= inter.distance_to(muneca) * FACTOR_DEDO_DOBLADO
+
+
 func _lateral_dedo(prox: Vector3, inter: Vector3, tip: Vector3, origen: Vector3, eje_lat: Vector3, eje_alto: Vector3, altura: float) -> float:
 	# Un dedo doblado baja la yema: en ese caso su punto más alto es la articulación intermedia.
 	var alto: Vector3 = tip if (tip - inter).dot(eje_alto) > 0.0 else inter
@@ -2783,22 +2789,29 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 				_registrar_error_postura("", delta)
 			return false
 
-		# Paso 4: Sostén el tejido — puntas de pulgar y medio <= 0.035 m con índice levantado durante 0.8 s
+		# Paso 4: Sujeta la lana — meñique, anular y medio doblados sobre ella; índice levantado y pulgar abierto (forma de L).
 		hilo_xr.actualizar_guia_enhebrado(true, true, true, mid_men, mid_anu, mid_ind, p_pal, mid_med, m_med_tip, p_pul)
-		var dist_pinza_pm: float = p_pul.distance_to(m_med_tip)
-		if dist_pinza_pm <= DIST_PINZA_TEJIDO_MAX and indice_extendido:
+		var tres_doblados: bool = (
+			_dedo_doblado(m_muneca, m_men_inter, mano_izq.get("menique_tip", m_men_inter))
+			and _dedo_doblado(m_muneca, m_anu_inter, mano_izq.get("anular_tip", m_anu_inter))
+			and _dedo_doblado(m_muneca, m_med_inter, m_med_tip)
+		)
+		var pulgar_abierto: bool = p_pul.distance_to(m_med_inter) >= ancho_mano * FACTOR_PULGAR_ABIERTO
+		if indice_extendido and tres_doblados and pulgar_abierto:
 			_registrar_error_postura("", delta)
 			tiempo_postura_estable += delta
-			if tiempo_postura_estable >= TIEMPO_PINZA_TEJIDO:
+			if tiempo_postura_estable >= TIEMPO_SUJETA_LANA:
 				tiempo_postura_estable = 0.0
 				pinza_tejido_ok = true
 				return true
 		else:
 			tiempo_postura_estable = maxf(0.0, tiempo_postura_estable - delta)
-			if not indice_extendido:
+			if not tres_doblados:
+				_registrar_error_postura("Baja meñique, anular y medio", delta)
+			elif not indice_extendido:
 				_registrar_error_postura("Levanta el índice", delta)
-			elif dist_pinza_pm > DIST_PINZA_TEJIDO_MAX:
-				_registrar_error_postura("Junta el pulgar y el dedo medio", delta)
+			else:
+				_registrar_error_postura("Abre el pulgar", delta)
 		return false
 
 	# En Cadeneta y Punto Bajo: 2 pasos claros sin auto-enganche:
@@ -3721,7 +3734,7 @@ func _calcular_progreso_actual() -> float:
 		if pinza_tejido_ok:
 			base_p += 0.15
 		elif enhebrado_indice_ok:
-			base_p += clampf(tiempo_postura_estable / TIEMPO_PINZA_TEJIDO, 0.0, 1.0) * 0.15
+			base_p += clampf(tiempo_postura_estable / TIEMPO_SUJETA_LANA, 0.0, 1.0) * 0.15
 		return clampf(base_p, 0.0, 1.0)
 
 	if leccion_activa == LeccionActiva.PUNTO_BAJO:
@@ -4092,7 +4105,7 @@ func _actualizar_mensaje_general() -> void:
 			elif not enhebrado_indice_ok:
 				texto = "Postura - Fase 2 (3/3): Detrás del índice levantado\nLleva la lana por detrás de tu dedo índice izquierdo levantado"
 			else:
-				texto = "Postura - Fase 2: Sostén el tejido (%d%%)\nJunta el pulgar y el dedo medio con tu índice levantado" % pct
+				texto = "Postura - Fase 2: Sujeta la lana con tres dedos (%d%%)\nDobla meñique, anular y medio. Deja índice y pulgar abiertos, en forma de L" % pct
 		_aplicar_mensaje_tablero(texto)
 		return
 
