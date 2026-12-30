@@ -1,0 +1,66 @@
+﻿$ErrorActionPreference = "Stop"
+
+Add-Type -AssemblyName System.Speech
+$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+
+$voz = $synth.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -eq "es-MX" -and $_.VoiceInfo.Gender -eq "Female" } | Select-Object -First 1
+if ($voz) {
+    $synth.SelectVoice($voz.VoiceInfo.Name)
+    Write-Host "Usando voz:" $voz.VoiceInfo.Name
+} else {
+    Write-Host "Advertencia: no se encontro voz es-MX femenina, usando voz predeterminada."
+}
+$synth.Rate = 0
+$synth.Volume = 100
+
+$dir = Join-Path $PSScriptRoot "assets\voz"
+if (-not (Test-Path $dir)) {
+    New-Item -ItemType Directory -Path $dir | Out-Null
+}
+
+$guion = [ordered]@{
+    "bienvenida"        = "¡Hola! Bienvenido a Crochet RV. Soy Ovillín, tu guía virtual. Aprenderás postura, nudo deslizado, cadeneta, punto bajo y tu primera hilera completa."
+    "postura_ganchillo" = "Postura, fase 1: toma el ganchillo. Sujeta y levanta el mango verde tipo lápiz con tu mano derecha un segundo."
+    "postura_menique"   = "Postura, fase 2, paso 1 de 3: entre meñique y anular. Con tu mano derecha, toma la lana y pásala entre el meñique y el anular izquierdo."
+    "postura_anular"    = "Postura, fase 2, paso 2 de 3: sobre anular y medio. Sin soltar la lana, crúzala por la palma sobre el anular y el dedo medio."
+    "postura_tensar"    = "Postura, fase 2, paso 3 de 3: detrás del índice levantado. Lleva la lana por detrás de tu dedo índice izquierdo levantado."
+    "postura_mantener"  = "¡Perfecto! Mantén la tensión sobre el índice levantado un segundo."
+    "postura_anillo"    = "Acerca la lana al anillo guía-hilo en tu mano izquierda."
+    "enhebra_cadena"    = "Paso 1: sujeta la lana con tu mano izquierda. Acércala a la hebra y levanta tu dedo índice para tensarla."
+    "toma_ganchillo"    = "Paso 2: ahora toma el ganchillo. Sujeta el mango verde con tu mano derecha para empezar."
+    "nudo_estirar"      = "Nudo, paso 1 de 5: con tu mano derecha, lleva la lana hasta tu dedo índice izquierdo."
+    "nudo_lazo"         = "Nudo, paso 2 de 5: forma la orejita con cruce en equis, rodeando tu dedo índice izquierdo por la ruta de puntos."
+    "nudo_meter"        = "Nudo, paso 3 de 5: toma el ganchillo con tu mano derecha e introdúcelo por el centro de la orejita."
+    "nudo_enganchar"    = "Nudo, paso 4 de 5: engancha la hebra clara de atrás con la punta metálica del ganchillo."
+    "nudo_sacar"        = "Nudo, paso 4 de 5: saca esa hebra hacia afuera por el centro de la orejita siguiendo los puntos."
+    "nudo_ajustar"      = "Nudo, paso 5 de 5: ajusta el nudo sobre el cuello metálico. Tira hacia abajo y a la izquierda de la hebra con tu mano izquierda."
+    "cadeneta_lazada"   = "Cadeneta: haz una lazada. Rodea la hebra tensa pasando la punta del gancho por debajo."
+    "cadeneta_pasar"    = "Cadeneta: pasa la lazada. Jala el ganchillo hacia atrás atravesando el lazo anterior."
+    "pb_entrar"         = "Punto bajo, paso 1 de 5: mete por la cadena. Introduce la punta del gancho de frente por el aro celeste."
+    "pb_lazada1"        = "Punto bajo, paso 2 de 5: toma lazada detrás. Rodea la hebra tensa con la punta detrás de la cadena."
+    "pb_sacar1"         = "Punto bajo, paso 3 de 5: jala por la cadena. Saca el hilo hacia adelante; quedarán 2 orificios en el gancho."
+    "pb_lazada2"        = "Punto bajo, paso 4 de 5: con 2 orificios en el gancho, toma lazada de nuevo rodeando la hebra tensa."
+    "pb_cerrar"         = "Punto bajo, paso 5 de 5: pasa por los 2 orificios. Jala hacia atrás atravesando los 2 orificios que quedan."
+    "recompensa"        = "¡Muy bien! Ganaste una recompensa. Cuando termines de leer, toca Continuar."
+    "completado"        = "¡Completado! Mira tu pieza 3D en la mesa."
+    "repite_pasos"      = "¡Muy bien! Repite los mismos pasos para el siguiente punto."
+    "reto_intro"        = "¡Reto final! Elabora una hilera completa: 1 nudo deslizado, 8 cadenetas y 7 puntos bajos."
+    "reto_cadeneta"     = "¡Excelente nudo! Ahora teje 8 cadenetas base."
+    "reto_pb"           = "¡Muy bien! Ahora teje 7 puntos bajos para completar tu hilera."
+    "reto_completado"   = "¡Felicidades! Completaste tu primera hilera de crochet. Mira tu pieza tejida sobre la mesa."
+    "demo_postura"      = "Demo 3D de postura inicial: la mano derecha sujeta el ganchillo y la mano izquierda enhebra y eleva la hebra. Toca Practicar cuando estés listo."
+    "demo_nudo"         = "Demo 3D de nudo deslizado: forma el lazo, mete el ganchillo, engancha el hilo, saca la lazada y ajusta el nudo. Toca Practicar cuando estés listo."
+    "demo_cadeneta"     = "Demo 3D de cadeneta: tensa la hebra con la izquierda, rodea con el gancho y jala hacia atrás para formar cada eslabón. Toca Practicar cuando estés listo."
+    "demo_pb"           = "Demo 3D de punto bajo: entra por el aro celeste, toma lazada, saca el lazo, toma lazada otra vez y pasa por los 2 orificios. Toca Practicar cuando estés listo."
+}
+
+foreach ($clave in $guion.Keys) {
+    $salida = Join-Path $dir "$clave.wav"
+    $synth.SetOutputToWaveFile($salida)
+    $synth.Speak($guion[$clave])
+    $synth.SetOutputToNull()
+    Write-Host "Generado: $clave.wav"
+}
+
+$synth.Dispose()
+Write-Host "Listo: $($guion.Count) audios regenerados en $dir"

@@ -2249,11 +2249,11 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 			if aro_enhebrado_1:
 				aro_enhebrado_1.visible = true
 				aro_enhebrado_1.global_position = gap_men_anu
-			if hilo_en_der and punta_hilo.distance_to(gap_men_anu) <= 0.052:
+			if hilo_en_der and punta_hilo.distance_to(gap_men_anu) <= 0.042:
 				tiempo_enhebrado_dedo += delta
-				if tiempo_enhebrado_dedo >= 0.25:
+				if tiempo_enhebrado_dedo >= 0.65:
 					tiempo_enhebrado_dedo = 0.0
-					cooldown_enhebrado_dedo = 0.45
+					cooldown_enhebrado_dedo = 0.75
 					enhebrado_menique_ok = true
 					hilo_xr.actualizar_guia_enhebrado(true, false, false, p_men, p_anu, p_ind, p_pal, p_med, p_med_p, p_pul)
 					if sonido_xr:
@@ -2269,11 +2269,11 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 			if aro_enhebrado_2:
 				aro_enhebrado_2.visible = true
 				aro_enhebrado_2.global_position = sobre_anu_med
-			if hilo_en_der and punta_hilo.distance_to(sobre_anu_med) <= 0.052:
+			if hilo_en_der and punta_hilo.distance_to(sobre_anu_med) <= 0.042:
 				tiempo_enhebrado_dedo += delta
-				if tiempo_enhebrado_dedo >= 0.25:
+				if tiempo_enhebrado_dedo >= 0.65:
 					tiempo_enhebrado_dedo = 0.0
-					cooldown_enhebrado_dedo = 0.45
+					cooldown_enhebrado_dedo = 0.75
 					enhebrado_anular_ok = true
 					hilo_xr.actualizar_guia_enhebrado(true, true, false, p_men, p_anu, p_ind, p_pal, p_med, p_med_p, p_pul)
 					if sonido_xr:
@@ -2289,11 +2289,11 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 			if aro_enhebrado_3:
 				aro_enhebrado_3.visible = true
 				aro_enhebrado_3.global_position = p_ind
-			if hilo_en_der and punta_hilo.distance_to(p_ind) <= 0.055:
+			if hilo_en_der and punta_hilo.distance_to(p_ind) <= 0.045:
 				tiempo_enhebrado_dedo += delta
-				if tiempo_enhebrado_dedo >= 0.25:
+				if tiempo_enhebrado_dedo >= 0.65:
 					tiempo_enhebrado_dedo = 0.0
-					cooldown_enhebrado_dedo = 0.45
+					cooldown_enhebrado_dedo = 0.75
 					enhebrado_indice_ok = true
 					_soltar_objeto_si_agarrado("hilo")
 					hilo_xr.actualizar_guia_enhebrado(true, true, true, p_men, p_anu, p_ind, p_pal, p_med, p_med_p, p_pul)
@@ -2323,11 +2323,11 @@ func _evaluar_enganche_mano_izquierda(delta: float, tiempo_req: float) -> bool:
 	if not enhebrado_indice_ok:
 		var punto_cercano_ind: Vector3 = Geometry3D.get_closest_point_to_segment(p_ind, ancla_ovillo, p_extremo)
 		var punto_cercano_pal: Vector3 = Geometry3D.get_closest_point_to_segment(p_pal, ancla_ovillo, p_extremo)
-		var cerca_hebra: bool = p_ind.distance_to(punto_cercano_ind) <= 0.11 or p_pal.distance_to(punto_cercano_pal) <= 0.11
-		var indice_arriba: bool = p_ind.y >= p_pal.y + 0.015
+		var cerca_hebra: bool = p_ind.distance_to(punto_cercano_ind) <= 0.065 or p_pal.distance_to(punto_cercano_pal) <= 0.065
+		var indice_arriba: bool = p_ind.y >= p_pal.y + 0.022
 		if cerca_hebra and indice_arriba:
 			tiempo_enhebrado_dedo += delta
-			if tiempo_enhebrado_dedo >= 0.25:
+			if tiempo_enhebrado_dedo >= 0.65:
 				tiempo_enhebrado_dedo = 0.0
 				enhebrado_menique_ok = true
 				enhebrado_anular_ok = true
