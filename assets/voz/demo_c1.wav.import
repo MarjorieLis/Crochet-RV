@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://bb6bycfl70sc0"
-path="res://.godot/imported/demo_nudo.wav-c79fb34348d35261da818280fe907e32.sample"
+uid="uid://dxnqiuxr5vurw"
+path="res://.godot/imported/demo_c1.wav-9b286bbc3c209a627a06dccdad803be1.sample"
 
 [deps]
 
-source_file="res://assets/voz/demo_nudo.wav"
-dest_files=["res://.godot/imported/demo_nudo.wav-c79fb34348d35261da818280fe907e32.sample"]
+source_file="res://assets/voz/demo_c1.wav"
+dest_files=["res://.godot/imported/demo_c1.wav-9b286bbc3c209a627a06dccdad803be1.sample"]
 
 [params]
 

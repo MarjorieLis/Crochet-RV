@@ -30,7 +30,7 @@ const ITERACIONES_RELAJACION: int = 6
 # Nudo deslizado: medidas parecidas a las reales.
 const ANGULO_VUELTA_NUDO: float = 5.4      # unos 310 grados: la lana llega a cruzarse
 const RADIO_VUELTA_DEDO: float = 0.0115    # lana pegada a la yema del índice
-const RADIO_LAZO_NUDO: float = 0.019
+const RADIO_LAZO_NUDO: float = 0.025
 const DIST_HEBRA_TRAS_LAZO: float = 0.020  # la hebra del ovillo pasa justo detrás del lazo
 const PUNTOS_LAZO: int = 24
 const SEPARACION_PELLIZCO_PB: float = 0.030
@@ -129,13 +129,13 @@ func _ready() -> void:
 	add_child(malla_hilo)
 
 	material_hebra_activa = StandardMaterial3D.new()
-	material_hebra_activa.albedo_color = color_hilo.lightened(0.62)
+	material_hebra_activa.albedo_color = _color_hebra_brillante()
 	material_hebra_activa.albedo_texture = tex_hebra["albedo"]
 	material_hebra_activa.normal_enabled = true
 	material_hebra_activa.normal_texture = tex_hebra["normal"]
 	material_hebra_activa.normal_scale = 0.9
 	material_hebra_activa.emission_enabled = true
-	material_hebra_activa.emission = color_hilo.lightened(0.50) * 0.30
+	material_hebra_activa.emission = _color_hebra_brillante() * 0.35
 	material_hebra_activa.roughness = 0.85
 
 	malla_hebra_activa = MeshInstance3D.new()
@@ -234,6 +234,14 @@ func _process(delta: float) -> void:
 	elif estado_hilo == EstadoHilo.LIBRE and (enhebrado_menique_fijo or enhebrado_anular_fijo or enhebrado_indice_fijo):
 		_aplicar_ruta_enhebrado()
 		_actualizar_malla()
+
+
+func _color_hebra_brillante() -> Color:
+	# La hebra que toca mover resalta sobre la mesa y sobre cualquier color de lana.
+	var naranja := Color(1.0, 0.55, 0.05)
+	var parecido: float = absf(color_hilo.h - naranja.h)
+	var es_calido: bool = minf(parecido, 1.0 - parecido) < 0.12 and color_hilo.s > 0.25
+	return Color(0.05, 0.35, 0.95) if es_calido else naranja
 
 
 func reiniciar() -> void:
@@ -440,7 +448,7 @@ func _direccion_lazo() -> Vector3:
 
 func _centro_hebra_tras_lazo() -> Vector3:
 	# Un poco hacia la derecha para que el pulgar no la tape.
-	return centro_lazo_local - normal_lazo_local * DIST_HEBRA_TRAS_LAZO + Vector3.UP.cross(normal_lazo_local).normalized() * 0.008
+	return centro_lazo_local - normal_lazo_local * DIST_HEBRA_TRAS_LAZO + Vector3.UP.cross(normal_lazo_local).normalized() * 0.013
 
 
 func _puntos_lazo_colgante(encogido: float = 0.0) -> Array[Vector3]:
@@ -975,9 +983,8 @@ func mostrar_demo_nudo(fase: float, nodo_ganchillo: Node3D) -> void:
 	abrazo_hebra = 0.0
 	hebras_sueltas = false
 	var gancho := Basis.looking_at(Vector3(-0.80, 0.0, -0.60), Vector3.UP) * Basis(Vector3.RIGHT, -PI * 0.5)
-	# El ganchillo gira para atrapar la hebra antes de salir.
-	var giro_demo: float = smoothstep(0.52, 0.60, fase)
-	gancho = gancho * Basis(Vector3.UP, giro_demo * 1.3)
+	# Pasa por detrás de la hebra y la pesca al volver.
+	var giro_demo: float = smoothstep(0.55, 0.60, fase)
 	hebras_sueltas = false
 	var espera: Vector3 = centro_lazo_local + normal_lazo_local * 0.11 + Vector3(0.0, 0.01, 0.0)
 	var dentro: Vector3 = centro_lazo_local - normal_lazo_local * 0.034
@@ -1015,43 +1022,13 @@ func mostrar_demo_nudo(fase: float, nodo_ganchillo: Node3D) -> void:
 	_actualizar_malla()
 
 
-func mostrar_demo_cadeneta(fase: float, nodo_ganchillo: Node3D) -> void:
-	if nodo_ganchillo == null:
-		return
-
+func preparar_demo_cadeneta(nodo_ganchillo: Node3D) -> void:
 	ganchillo_objetivo = nodo_ganchillo
 	estado_hilo = EstadoHilo.CADENETA
-	soltar_agarre_tejer()
-	usando_tension_manual = true
-	punto_tension_local = Vector3(-0.14, 1.02, -1.62)
-	cantidad_cadenetas = 2 if fase >= 0.72 else 1
-	lazada_en_ganchillo = (fase >= 0.35 and fase < 0.72)
+	usando_tension_manual = false
 
-	var base_gancho := Vector3(0.06, 0.96, -1.58)
-	var offset_gancho := Vector3.ZERO
-	var rot_gancho := Vector3(-1.15, 0.35, 0.0)
 
-	if fase < 0.40:
-		# Rodea la hebra tensada (lazada / yarn over).
-		var t: float = fase / 0.40
-		var ang: float = t * TAU * 0.75
-		offset_gancho = Vector3(-0.04 + cos(ang) * 0.045, -0.02 + sin(ang) * 0.045, 0.02)
-		rot_gancho.z = sin(ang) * 0.35
-	elif fase < 0.75:
-		# Gira el gancho y jala la lazada hacia atrás atravesando el lazo anterior.
-		var t2: float = (fase - 0.40) / 0.35
-		offset_gancho = Vector3(0.0, -0.02 * t2, 0.09 * t2)
-		rot_gancho.x = -1.15 - 0.35 * t2
-	else:
-		# Vuelve suavemente a la posición inicial con el nuevo eslabón tejido.
-		var t3: float = (fase - 0.75) / 0.25
-		offset_gancho = Vector3(0.0, -0.02 * (1.0 - t3), 0.09 * (1.0 - t3))
-
-	var orient := Basis.from_euler(rot_gancho)
-	nodo_ganchillo.global_transform = Transform3D(orient, get_parent().to_global(base_gancho + offset_gancho))
-	if punta_visual:
-		punta_visual.visible = true
-
+func redibujar_cadeneta() -> void:
 	_reconstruir_cadeneta()
 	_actualizar_malla()
 
@@ -1088,6 +1065,12 @@ func _construir_hebra_trabajo(destino_trabajo: Vector3) -> Array[Vector3]:
 		p_hebra,
 		destino_trabajo,
 	]
+
+
+func _separar_hebra_trabajo(hebra: Array[Vector3], inicio_brillo: int) -> void:
+	# Del ovillo a la mano va del color de la lana; de la mano al ganchillo brilla, porque es la que se teje.
+	tramos_extra.append(hebra.slice(0, inicio_brillo + 1))
+	tramos_hebra_activa.append(hebra.slice(inicio_brillo))
 
 
 func _crear_eslabon_v(
@@ -1128,6 +1111,7 @@ func _reconstruir_cadeneta() -> void:
 
 	# 1. Hebra de trabajo en tono más claro: se envuelve progresivamente (0% -> 100%) alrededor del gancho.
 	var hebra_activa: Array[Vector3] = _construir_hebra_trabajo(destino_trabajo)
+	var inicio_brillo: int = hebra_activa.size() - 2
 	if t_lazada > 0.05:
 		var pasos_env: int = maxi(2, int(round(t_lazada * 12.0)))
 		var ang_max: float = t_lazada * TAU * 0.85
@@ -1141,11 +1125,11 @@ func _reconstruir_cadeneta() -> void:
 		var pos_u: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, offset_bucle, 0.0)))
 		hebra_activa.append(pos_u - eje_x * 0.005)
 		hebra_activa.append(pos_u)
-	tramos_hebra_activa.append(hebra_activa)
+	_separar_hebra_trabajo(hebra_activa, inicio_brillo)
 
 	# 2. Lazo activo en el gancho (escala didáctica clara de ~2.2 cm) que se desliza por la punta al pasar la lazada.
 	var offset_desliz: float = lerpf(Y_CUELLO_GANCHO, Y_PUNTA_GANCHO + 0.012, progreso_jalon_cadeneta) if lazada_en_ganchillo else Y_CUELLO_GANCHO
-	var radio_desliz: float = lerpf(0.0115, 0.0075, progreso_jalon_cadeneta) if lazada_en_ganchillo else 0.0110
+	var radio_desliz: float = lerpf(0.0130, 0.0085, progreso_jalon_cadeneta) if lazada_en_ganchillo else 0.0130
 	var centro_desliz: Vector3 = to_local(ganchillo_objetivo.to_global(Vector3(0.0, offset_desliz, 0.0)))
 	var lazo_activo: Array[Vector3] = []
 	for i in range(17):
@@ -1312,7 +1296,7 @@ func mostrar_demo_punto_bajo(fase: float, nodo_ganchillo: Node3D) -> void:
 	estado_hilo = EstadoHilo.PUNTO_BAJO
 	soltar_agarre_tejer()
 	usando_tension_manual = true
-	punto_tension_local = Vector3(-0.12, 1.01, -1.58)
+	punto_tension_local = Vector3(-0.066, 1.006, -1.502)
 	cantidad_puntos_bajos = 1 if fase >= 0.92 else 0
 
 	var eslabon_demo: Vector3 = _obtener_centros_eslabones_pb()[1]
@@ -1406,6 +1390,7 @@ func _reconstruir_punto_bajo() -> void:
 	var t_laz_pb: float = 1.0 if lazada_en_ganchillo else progreso_lazada_pb
 	var destino_trabajo: Vector3 = centro.lerp(punta_gancho, t_laz_pb)
 	var hebra_act_pb: Array[Vector3] = _construir_hebra_trabajo(destino_trabajo)
+	var inicio_brillo: int = hebra_act_pb.size() - 2
 	if t_laz_pb > 0.05:
 		var pasos_env: int = maxi(2, int(round(t_laz_pb * 12.0)))
 		var ang_max: float = t_laz_pb * TAU * 0.85
@@ -1417,7 +1402,7 @@ func _reconstruir_punto_bajo() -> void:
 			envuelta.append(pt_env)
 		if lazada_en_ganchillo:
 			tramos_resaltado_pb.append(envuelta)
-	tramos_hebra_activa.append(hebra_act_pb)
+	_separar_hebra_trabajo(hebra_act_pb, inicio_brillo)
 
 	# Base dinámica de cadenetas en "V" y puntos bajos compactos (sigue siempre la mano izquierda).
 	var eslabones: Array[Vector3] = _obtener_centros_eslabones_pb()
@@ -1517,8 +1502,8 @@ func cambiar_color_lana(nuevo_color: Color) -> void:
 	if material_hilo:
 		material_hilo.albedo_color = color_hilo
 	if material_hebra_activa:
-		material_hebra_activa.albedo_color = color_hilo.lightened(0.62)
-		material_hebra_activa.emission = color_hilo.lightened(0.50) * 0.30
+		material_hebra_activa.albedo_color = _color_hebra_brillante()
+		material_hebra_activa.emission = _color_hebra_brillante() * 0.35
 	if material_base_pb:
 		material_base_pb.albedo_color = nuevo_color.darkened(0.22)
 	if material_punta:

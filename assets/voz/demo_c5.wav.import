@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://bv28fqdsvnyjs"
-path="res://.godot/imported/corr_n_pasa.wav-723aa208a8305cdb4874fd47be38cb46.sample"
+uid="uid://dqmcgt6ypopt0"
+path="res://.godot/imported/demo_c5.wav-ca88cf6340ed95cae424205379a5ebe9.sample"
 
 [deps]
 
-source_file="res://assets/voz/corr_n_pasa.wav"
-dest_files=["res://.godot/imported/corr_n_pasa.wav-723aa208a8305cdb4874fd47be38cb46.sample"]
+source_file="res://assets/voz/demo_c5.wav"
+dest_files=["res://.godot/imported/demo_c5.wav-ca88cf6340ed95cae424205379a5ebe9.sample"]
 
 [params]
 

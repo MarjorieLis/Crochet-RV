@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://dv1umpvxb3ixt"
-path="res://.godot/imported/nudo_gira.wav-b4b87de41aea32a114bf9e8edcc01a9a.sample"
+uid="uid://cvk53827kn2gp"
+path="res://.godot/imported/demo_c2.wav-da57dd94c88ee6e89ccbe402feb7fff4.sample"
 
 [deps]
 
-source_file="res://assets/voz/nudo_gira.wav"
-dest_files=["res://.godot/imported/nudo_gira.wav-b4b87de41aea32a114bf9e8edcc01a9a.sample"]
+source_file="res://assets/voz/demo_c2.wav"
+dest_files=["res://.godot/imported/demo_c2.wav-da57dd94c88ee6e89ccbe402feb7fff4.sample"]
 
 [params]
 
